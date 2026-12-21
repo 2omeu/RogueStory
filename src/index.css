@@ -1,0 +1,544 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #120f0d;
+  --bg-elev: #1b1613;
+  --bg-card: #241d19;
+  --bg-cell: #2b231e;
+  --bg-cell-alt: #221b17;
+  --line: rgba(216, 168, 108, 0.16);
+  --line-strong: rgba(216, 168, 108, 0.34);
+  --text: #f1e8dc;
+  --muted: #b3a290;
+  --ember: #d9823b;
+  --ember-bright: #f2aa5a;
+  --move: #6b9df2;
+  --attack: #e86452;
+  --ok: #52bd84;
+  --gold: #e7b84b;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+}
+
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Battle Unit SVG styling */
+.unit-svg {
+  width: 72%;
+  height: 72%;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+
+/* Battle board effects */
+.battle-grid-shell {
+  background: linear-gradient(155deg, #211915 0%, #171210 100%);
+  border: 1px solid rgba(217, 130, 59, 0.28);
+  box-shadow: inset 0 0 28px rgba(217, 130, 59, 0.1), 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.battle-cell {
+  background: var(--bg-cell);
+  border: 1px solid rgba(255, 190, 120, 0.06);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, outline-color 140ms ease;
+}
+
+.battle-cell.alt {
+  background: var(--bg-cell-alt);
+}
+
+.battle-cell.obs {
+  background: radial-gradient(circle at 50% 42%, #4c3d35, #29201c);
+  border-color: rgba(216, 168, 108, 0.2);
+}
+
+.battle-cell.fire {
+  background: linear-gradient(180deg, #5e2912 0%, #963c14 100%) !important;
+  box-shadow: inset 0 0 12px rgba(255, 145, 58, 0.45);
+}
+
+.battle-cell.smoke {
+  background: radial-gradient(circle at 50% 50%, rgba(164, 172, 182, 0.52), rgba(70, 76, 84, 0.58)) !important;
+  box-shadow: inset 0 0 14px rgba(215, 224, 232, 0.3);
+}
+
+.battle-cell.opt-mv {
+  outline: 2.5px solid var(--move);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 14px rgba(107, 157, 242, 0.22);
+}
+
+.battle-cell.opt-at {
+  outline: 2.5px solid var(--attack);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 14px rgba(232, 100, 82, 0.22);
+}
+
+.battle-cell.trajectory {
+  box-shadow: inset 0 0 0 2.5px rgba(231, 184, 75, 0.85);
+}
+
+.battle-cell.impact {
+  background: color-mix(in srgb, var(--attack) 44%, var(--bg-cell)) !important;
+  box-shadow: inset 0 0 16px rgba(232, 100, 82, 0.45);
+}
+
+.battle-cell.preview {
+  outline: 2.5px dashed var(--ok);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 14px rgba(82, 189, 132, 0.28);
+}
+
+.battle-cell.aim {
+  outline: 2.5px dashed var(--attack);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--attack) 26%, var(--bg-cell)) !important;
+}
+
+.battle-cell.flash-p {
+  background: var(--gold) !important;
+}
+
+.battle-cell.flash-e {
+  background: var(--attack) !important;
+}
+
+.battle-cell.flash-pe {
+  background: #a84785 !important;
+}
+
+.battle-grid-shell.shake {
+  animation: rgShake 0.28s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes rgShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  40% { transform: translate3d(4px, -2px, 0); }
+  60% { transform: translate3d(-3px, -1px, 0); }
+  80% { transform: translate3d(3px, 1px, 0); }
+}
+
+.rg-float {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85);
+  animation: rgFloat 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rgFloat {
+  0% {
+    transform: translate(calc(-50% + var(--float-x, 0px)), calc(4px + var(--float-y, 0px))) scale(0.9);
+    opacity: 0;
+  }
+  15% {
+    transform: translate(calc(-50% + var(--float-x, 0px)), calc(-4px + var(--float-y, 0px))) scale(1.04);
+    opacity: 1;
+  }
+  70% {
+    transform: translate(calc(-50% + var(--float-x, 0px)), calc(-18px + var(--float-y, 0px))) scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--float-x, 0px)), calc(-28px + var(--float-y, 0px))) scale(0.96);
+    opacity: 0;
+  }
+}
+
+/* VFX overlay nodes */
+#battleVfx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  overflow: hidden;
+}
+
+.vfx-node {
+  position: fixed;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transform-origin: center center;
+}
+
+.vfx-slash svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px #fff) drop-shadow(0 0 12px var(--vfx-c, #7cf0ff));
+  animation: rgSlash 0.34s ease-out forwards;
+}
+
+@keyframes rgSlash {
+  0% { opacity: 0; transform: scale(0.55) rotate(-18deg); }
+  25% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.22) rotate(10deg); }
+}
+
+.vfx-impact {
+  border-radius: 50%;
+  border: 3px solid var(--vfx-c, #ffd166);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, rgba(255, 209, 102, 0.35) 45%, transparent 72%);
+  animation: rgImpact 0.36s ease-out forwards;
+}
+
+@keyframes rgImpact {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.25); }
+  60% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+}
+
+.vfx-explosion {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff7d6 0%, #ffb347 30%, #ff4d2e 65%, transparent 78%);
+  box-shadow: 0 0 22px rgba(255, 90, 30, 0.78);
+  animation: rgExplosion 0.52s cubic-bezier(0.16, 0.8, 0.3, 1) forwards;
+}
+
+.vfx-explosion::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 210, 120, 0.9);
+  animation: rgRing 0.52s ease-out forwards;
+}
+
+@keyframes rgExplosion {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.2); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.75); }
+}
+
+@keyframes rgRing {
+  0% { opacity: 0.95; transform: scale(0.4); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+
+.vfx-fire {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 10px #ff6b2b);
+  animation: rgFireBurst 0.48s ease-out forwards;
+}
+
+@keyframes rgFireBurst {
+  0% { opacity: 0; transform: translate(-50%, -25%) scale(0.45); }
+  30% { opacity: 1; transform: translate(-50%, -55%) scale(1.25); }
+  100% { opacity: 0; transform: translate(-50%, -95%) scale(0.8); }
+}
+
+.vfx-shield {
+  border-radius: 50%;
+  border: 3px solid var(--vfx-c, #6b9df2);
+  box-shadow: 0 0 14px var(--vfx-c, #6b9df2), inset 0 0 10px var(--vfx-c, #6b9df2);
+  animation: rgShield 0.44s ease-out forwards;
+}
+
+@keyframes rgShield {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  35% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+}
+
+.vfx-proj {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.55));
+}
+
+.vfx-proj.magma {
+  width: 28px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #ff5e2b 35%, #ffe066 100%);
+  box-shadow: 0 0 12px #ff6b2b;
+}
+
+.vfx-proj.arrow svg {
+  width: 34px;
+  height: 14px;
+  overflow: visible;
+}
+
+.vfx-proj.kunai svg {
+  width: 30px;
+  height: 12px;
+  overflow: visible;
+  filter: drop-shadow(0 0 4px rgba(226, 232, 240, 0.7));
+}
+
+.vfx-proj.lob {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff 0%, var(--vfx-c, #ff8c42) 45%, #1a1210 100%);
+  box-shadow: 0 0 12px var(--vfx-c, #ff8c42), 0 0 4px rgba(255, 255, 255, 0.65);
+}
+
+.vfx-trail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(107, 157, 242, 0.65));
+  animation: rgTrail 0.42s ease-out forwards;
+}
+
+@keyframes rgTrail {
+  0% { opacity: 0.65; transform: translate(-50%, -50%) scale(0.95); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.65); }
+}
+
+.vfx-smoke {
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(215, 220, 228, 0.82) 0%, rgba(130, 138, 148, 0.5) 55%, transparent 78%);
+  animation: rgSmoke 0.55s ease-out forwards;
+}
+
+@keyframes rgSmoke {
+  0% { opacity: 0.2; transform: translate(-50%, -50%) scale(0.4); }
+  35% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+}
+
+.vfx-heal {
+  border-radius: 50%;
+  border: 3px solid #52bd84;
+  background: radial-gradient(circle, rgba(124, 240, 166, 0.6) 0%, rgba(82, 189, 132, 0.24) 55%, transparent 75%);
+  animation: rgHeal 0.5s ease-out forwards;
+}
+
+@keyframes rgHeal {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+}
+
+.vfx-quake {
+  border-radius: 50%;
+  border: 4px solid var(--vfx-c, #e6b86a);
+  background: radial-gradient(circle, transparent 48%, rgba(230, 184, 106, 0.28) 68%, transparent 82%);
+  box-shadow: 0 0 12px rgba(230, 184, 106, 0.45);
+  animation: rgQuake 0.56s cubic-bezier(0.15, 0.75, 0.3, 1) forwards;
+}
+
+@keyframes rgQuake {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.18); }
+  55% { opacity: 0.8; transform: translate(-50%, -50%) scale(0.82); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12); }
+}
+
+.vfx-jumper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.55));
+}
+
+.vfx-jumper svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Subtle custom scrollbars for panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(216, 168, 108, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(216, 168, 108, 0.38);
+}
+
+/* Energized card glow animation */
+.card-energized {
+  animation: rgEnergizePulse 1.35s ease-in-out infinite;
+  border-color: rgba(242, 170, 90, 0.85) !important;
+}
+
+@keyframes rgEnergizePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(242, 170, 90, 0.45), 0 0 12px rgba(242, 170, 90, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(255, 224, 130, 0.85), 0 0 22px rgba(242, 170, 90, 0.48);
+  }
+}
+
+/* Recyclable card pulse animation */
+.card-recyclable {
+  animation: rgRecyclePulse 1.25s ease-in-out infinite;
+  border-color: rgba(52, 211, 153, 0.85) !important;
+}
+
+@keyframes rgRecyclePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.4), 0 0 10px rgba(16, 185, 129, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(110, 231, 183, 0.9), 0 0 22px rgba(16, 185, 129, 0.52);
+  }
+}
+
+/* Staged reaction barrier card */
+.card-staged {
+  border-color: rgba(107, 157, 242, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(107, 157, 242, 0.45), 0 0 16px rgba(107, 157, 242, 0.28);
+}
+
+/* Enemy floating action callout (slightly slower & higher than damage popups) */
+.rg-float-action {
+  animation: rgFloatAction 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rgFloatAction {
+  0% { transform: translate(-50%, 4px) scale(0.92); opacity: 0; }
+  14% { transform: translate(-50%, -8px) scale(1); opacity: 1; }
+  75% { transform: translate(-50%, -22px) scale(1); opacity: 0.95; }
+  100% { transform: translate(-50%, -32px) scale(0.96); opacity: 0; }
+}
+
+/* Player Energize aura: subtle rising golden Ki shimmer centered slightly higher around the character */
+.energize-aura {
+  position: absolute;
+  inset: -26% -4% 12% -4%;
+  pointer-events: none;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.ki-base-glow {
+  position: absolute;
+  inset: 12% 14% 6% 14%;
+  border-radius: 50% 50% 44% 44% / 64% 64% 36% 36%;
+  background: radial-gradient(ellipse at 50% 58%, rgba(255, 232, 148, 0.34) 0%, rgba(245, 180, 62, 0.18) 52%, transparent 78%);
+  filter: blur(2px);
+  animation: rgKiPulse 1.15s ease-in-out infinite alternate;
+}
+
+.ki-ground-ring {
+  position: absolute;
+  bottom: 2%;
+  left: 20%;
+  right: 20%;
+  height: 12%;
+  border-radius: 50%;
+  border: 1px solid rgba(253, 224, 130, 0.42);
+  box-shadow: 0 0 6px rgba(245, 180, 62, 0.3);
+  animation: rgKiGround 1.25s ease-in-out infinite alternate;
+}
+
+.ki-flames {
+  position: absolute;
+  inset: -4% 6% 2% 6%;
+  width: 88%;
+  height: 102%;
+  overflow: visible;
+  opacity: 0.64;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.45));
+}
+
+.ki-flame-outer {
+  transform-origin: 50% 92%;
+  animation: rgKiFlameOuter 0.9s ease-in-out infinite alternate;
+}
+
+.ki-flame-inner {
+  transform-origin: 50% 90%;
+  animation: rgKiFlameInner 0.72s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes rgKiPulse {
+  0% { transform: scale(0.95, 0.95); opacity: 0.65; }
+  100% { transform: scale(1.03, 1.06); opacity: 0.95; }
+}
+
+@keyframes rgKiGround {
+  0% { transform: scaleX(0.94); opacity: 0.45; }
+  100% { transform: scaleX(1.04); opacity: 0.82; }
+}
+
+@keyframes rgKiFlameOuter {
+  0% { transform: scale(0.97, 0.95) skewX(-1.5deg); opacity: 0.72; }
+  100% { transform: scale(1.02, 1.06) skewX(1.5deg); opacity: 0.95; }
+}
+
+@keyframes rgKiFlameInner {
+  0% { transform: scale(0.96, 0.97) skewX(1.2deg); opacity: 0.7; }
+  100% { transform: scale(1.03, 1.05) skewX(-1.2deg); opacity: 0.92; }
+}
+
+.unit-ghost {
+  opacity: 0.48;
+  filter: drop-shadow(0 0 8px rgba(107, 157, 242, 0.85)) saturate(0.8);
+}
+
+.battle-cell.ghost-dest {
+  outline: 2.5px dashed #6b9df2;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 16px rgba(107, 157, 242, 0.34);
+}
+
+.battle-cell.ghost-path {
+  box-shadow: inset 0 0 0 2px rgba(107, 157, 242, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-grid-shell.shake,
+  .rg-float,
+  .rg-float-action,
+  .vfx-node,
+  .vfx-slash svg,
+  .card-energized,
+  .card-recyclable,
+  .ki-base-glow,
+  .ki-ground-ring,
+  .ki-flame-outer,
+  .ki-flame-inner {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

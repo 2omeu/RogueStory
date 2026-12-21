@@ -1,0 +1,1541 @@
+import { sound } from '../audio';
+import { ATKS, ENEMY_ENERGY, GRID_SIZE, MOVES, OBS, PLAYER_ENERGY, PLAYER_MAX_HP } from '../data/cards';
+import { getEnemyDef, getSpawnPool, PLAYER_SVG } from '../data/enemies';
+import { FORGE_ITEMS } from '../data/progression';
+import type {
+  AtkCardDef,
+  BattleFoe,
+  BattlePhase,
+  BattleStartOptions,
+  BattleState,
+  DeckType,
+  HandCard,
+  IncomingAttack,
+  MoveCardDef,
+  Point,
+  ReactionMoveCommitted,
+  ReactionMovePending,
+  Selection,
+  StagedReactionAction,
+  StatusMap,
+} from '../types';
+import {
+  addFloat,
+  addStatus,
+  areaTiles,
+  blockerAt,
+  cheb,
+  checkBattleEnd,
+  cleanObstacles,
+  dd,
+  effectiveDamage,
+  effectiveRange,
+  effectiveSpeed,
+  entityName,
+  expandDeck,
+  fillDeck,
+  fillEnemyHand,
+  foeAvatar,
+  hurtEntity,
+  inb,
+  isOrthoLine,
+  makeFoe,
+  makeHandCard,
+  makePile,
+  nextUid,
+  obsAt,
+  orthoNeighbors,
+  sleep,
+  smokeAt,
+  spendEnemyCard,
+  spendPlayerCard,
+  tickStatuses,
+} from './core';
+import {
+  atkTiles,
+  barrierRock,
+  bfsDistMap,
+  burnEndTurn,
+  burnMove,
+  findMovePath,
+  firstObsBetween,
+  hasLineOfSight,
+  igniteTiles,
+  lineTiles,
+  placeWallAt,
+  pushEntity,
+  smokeEndTurn,
+  smokeMove,
+  smokeTiles,
+  trailFrom,
+} from './terrain';
+import { playAttackVfx, spawnJumpArc, spawnMoveTrail, spawnVfx } from './vfx';
+
+export const ENERGIZE_COST = 1;
+
+export function canEnergize(type: DeckType, d: MoveCardDef | AtkCardDef, phase: BattlePhase): boolean {
+  if (type === 'at') return phase === 'player';
+  const m = d as MoveCardDef;
+  if (phase === 'reaction') return !!m.v;
+  return phase === 'player' && m.r !== undefined && (m.kind !== 'barrier' || !!m.rock);
+}
+
+export function applyEnergizeMove(d: MoveCardDef, phase: BattlePhase): MoveCardDef {
+  if (!canEnergize('mv', d, phase)) return d;
+  if (phase === 'reaction') return { ...d, c: d.c + ENERGIZE_COST, v: (d.v ?? 0) + 1 };
+  return { ...d, c: d.c + ENERGIZE_COST, r: (d.r ?? 0) + 1 };
+}
+
+export function applyEnergizeAtk(d: AtkCardDef, phase: BattlePhase): AtkCardDef {
+  if (!canEnergize('at', d, phase)) return d;
+  return { ...d, c: d.c + ENERGIZE_COST, d: d.d + 1 };
+}
+
+export function selMoveDef(G: BattleState, s: Selection | ReactionMovePending): MoveCardDef {
+  const base = MOVES[s.k];
+  return s.en ? applyEnergizeMove(base, G.phase) : base;
+}
+
+export function selAtkDef(G: BattleState, s: Selection): AtkCardDef {
+  const base = ATKS[s.k];
+  return s.en ? applyEnergizeAtk(base, G.phase) : base;
+}
+
+export function projectedPlayerPos(G: BattleState): Point {
+  const moves = G.stagedReactions.filter((a) => a.kind === 'move');
+  if (moves.length > 0) return moves[moves.length - 1].to;
+  return { x: G.p.x, y: G.p.y };
+}
+
+export function posAtImpact(G: BattleState, a: IncomingAttack, pending?: ReactionMoveCommitted | null): Point {
+  let pos: Point = G.reactionStart ?? { x: G.p.x, y: G.p.y };
+  const chain = pending ? [...G.reactionMoves, pending] : G.reactionMoves;
+  for (const m of chain) {
+    if (m.v < a.v) break;
+    pos = m.to;
+  }
+  return pos;
+}
+
+export function validMv(G: BattleState, x: number, y: number, d: MoveCardDef, from: Point = G.p): boolean {
+  if (!inb(x, y)) return false;
+  if (d.rock) {
+    if (obsAt(G, x, y) || (from.x === x && from.y === y)) return false;
+    const dist = dd({ x, y }, from);
+    return dist >= 1 && dist <= (d.r ?? 0);
+  }
+  if (blockerAt(G, x, y)) return false;
+  const dist = d.king ? cheb({ x, y }, from) : dd({ x, y }, from);
+  if (dist < 1 || dist > (d.r ?? 0)) return false;
+  if (d.jump) return true;
+  return !!findMovePath(G, from, { x, y }, d.r ?? 0, { king: !!d.king });
+}
+
+export function validAt(G: BattleState, x: number, y: number, d: AtkCardDef): boolean {
+  const n = dd({ x, y }, G.p);
+  const maxR = effectiveRange(G.p, d.r);
+  if (!inb(x, y) || n < (d.self ? 0 : 1) || n > maxR) return false;
+  if (d.line) return isOrthoLine(G.p, { x, y });
+  if (!d.lob && n > 1 && !hasLineOfSight(G, G.p, { x, y })) return false;
+  return true;
+}
+
+export function createBattleState(opts: BattleStartOptions): BattleState {
+  const depth = opts.depth ?? 1;
+  const enemyCount = opts.enemyCount ?? 1;
+  const enemyHpBonus = opts.enemyHpBonus ?? 0;
+  const startHp = opts.startHp ?? PLAYER_MAX_HP;
+
+  const mods = opts.modifiers;
+  const G: BattleState = {
+    p: { x: 2, y: 5, hp: startHp, st: {} },
+    foes: [],
+    mv: makePile(expandDeck(opts.deck.mv).map(makeHandCard)),
+    at: makePile(expandDeck(opts.deck.at).map(makeHandCard)),
+    max: PLAYER_ENERGY.max + (mods?.maxEnergyBonus ?? 0),
+    en: Math.min(PLAYER_ENERGY.max + (mods?.maxEnergyBonus ?? 0), PLAYER_ENERGY.start + (mods?.startEnergyBonus ?? 0)),
+    reg: PLAYER_ENERGY.regen + (mods?.regenBonus ?? 0),
+    turn: 1,
+    phase: 'player',
+    busy: false,
+    over: null,
+    sel: null,
+    recycledThisTurn: false,
+    reaction: null,
+    reactionMove: null,
+    reactionMoves: [],
+    reactionStart: null,
+    reactionGuard: 0,
+    counterPower: 0,
+    energizeArmed: false,
+    recycleArmed: false,
+    undoCount: 0,
+    stagedReactions: [],
+    attacks: [],
+    pendingPlayerAttack: null,
+    flash: {},
+    floats: [],
+    aim: null,
+    obs: [],
+    fire: {},
+    smoke: {},
+    walkUsed: false,
+    jumpHide: false,
+    log: ['Combat begins. Your turn.'],
+    foesDefeated: 0,
+    initialFoeKeys: [],
+    mods,
+    items: mods?.items ? mods.items.map((it) => ({ ...it })) : [],
+    cardsPlayed: 0,
+  };
+
+  const used = new Set<string>(['2,5']);
+  const list =
+    opts.enemyTypes && opts.enemyTypes.length
+      ? opts.enemyTypes
+      : (() => {
+          const support = new Set(['healer', 'curser', 'summoner']);
+          const pool = getSpawnPool(depth);
+          const attackers = pool.filter((k) => !support.has(k));
+          const out: string[] = [];
+          for (let i = 0; i < enemyCount; i++) {
+            const pickFrom = i === 0 || enemyCount === 1 ? attackers : pool;
+            out.push(pickFrom[(Math.random() * pickFrom.length) | 0]);
+          }
+          return out;
+        })();
+
+  for (const k of list) {
+    let ex = 0;
+    let ey = 0;
+    let guard = 0;
+    do {
+      ex = (Math.random() * GRID_SIZE) | 0;
+      ey = (Math.random() * 3) | 0;
+      guard++;
+    } while (used.has(`${ex},${ey}`) && guard < 100);
+    used.add(`${ex},${ey}`);
+    G.foes.push(makeFoe(k, ex, ey, { hpBonus: enemyHpBonus }));
+  }
+
+  (['stone', 'stone', 'stalagmite', 'stalagmite'] as const).forEach((k) => {
+    let x = 0;
+    let y = 1;
+    let guard = 0;
+    do {
+      x = (Math.random() * GRID_SIZE) | 0;
+      y = 1 + ((Math.random() * 4) | 0);
+      guard++;
+    } while (used.has(`${x},${y}`) && guard < 100);
+    used.add(`${x},${y}`);
+    G.obs.push({ t: k, x, y, hp: OBS[k].hp, u: nextUid() });
+  });
+
+  G.initialFoeKeys = [...list];
+  G.foes.forEach((f) => fillEnemyHand(f, 3));
+  fillDeck(G.mv, 3);
+  fillDeck(G.at, 4 + (mods?.extraAtkDraw ?? 0));
+  return G;
+}
+
+export class BattleController {
+  public G: BattleState;
+  private onUpdate: (snapshot: BattleState) => void;
+  private flashTimer: number | null = null;
+  private floatSeen = new Set<number>();
+  private timers: number[] = [];
+  private undoStack: BattleState[] = [];
+  private disposed = false;
+
+  constructor(opts: BattleStartOptions, onUpdate: (snapshot: BattleState) => void) {
+    this.G = createBattleState(opts);
+    this.onUpdate = onUpdate;
+  }
+
+  dispose() {
+    this.disposed = true;
+    if (this.flashTimer !== null) window.clearTimeout(this.flashTimer);
+    this.timers.forEach((id) => window.clearTimeout(id));
+    this.timers = [];
+  }
+
+  private schedule(fn: () => void, ms: number) {
+    const id = window.setTimeout(() => {
+      if (!this.disposed) fn();
+    }, ms);
+    this.timers.push(id);
+  }
+
+  private cloneState(src: BattleState): BattleState {
+    return {
+      ...src,
+      p: { ...src.p, st: { ...src.p.st } },
+      foes: src.foes.map((f) => ({
+        ...f,
+        st: { ...f.st },
+        cooldowns: { ...f.cooldowns },
+        draw: f.draw.map((c) => ({ ...c })),
+        disc: f.disc.map((c) => ({ ...c })),
+        hand: f.hand.map((c) => ({ ...c })),
+      })),
+      mv: { draw: src.mv.draw.map((c) => ({ ...c })), disc: src.mv.disc.map((c) => ({ ...c })), hand: src.mv.hand.map((c) => ({ ...c })) },
+      at: { draw: src.at.draw.map((c) => ({ ...c })), disc: src.at.disc.map((c) => ({ ...c })), hand: src.at.hand.map((c) => ({ ...c })) },
+      obs: src.obs.map((o) => ({ ...o })),
+      fire: { ...src.fire },
+      smoke: { ...src.smoke },
+      reaction: src.reaction ? { tiles: src.reaction.tiles.map((t) => ({ ...t })) } : null,
+      reactionMove: src.reactionMove ? { ...src.reactionMove } : null,
+      reactionMoves: src.reactionMoves.map((m) => ({ to: { ...m.to }, v: m.v })),
+      reactionStart: src.reactionStart ? { ...src.reactionStart } : null,
+      stagedReactions: src.stagedReactions.map((r) => ({ ...r, from: { ...r.from }, to: { ...r.to }, path: r.path.map((p) => ({ ...p })), card: { ...r.card } })),
+      attacks: src.attacks.map((a) => ({ ...a, tiles: a.tiles.map((t) => ({ ...t })), path: a.path.map((t) => ({ ...t })), st: a.st ? { ...a.st } : undefined })),
+      pendingPlayerAttack: null,
+      sel: null,
+      aim: null,
+      energizeArmed: false,
+      recycleArmed: false,
+      busy: false,
+      jumpHide: false,
+      floats: [],
+      flash: {},
+      log: [...src.log],
+      items: src.items.map((it) => ({ ...it })),
+      initialFoeKeys: [...src.initialFoeKeys],
+    };
+  }
+
+  private pushUndo() {
+    this.undoStack.push(this.cloneState(this.G));
+    if (this.undoStack.length > 30) this.undoStack.shift();
+    this.G.undoCount = this.undoStack.length;
+  }
+
+  private clearUndo() {
+    this.undoStack = [];
+    this.G.undoCount = 0;
+  }
+
+  private emit() {
+    if (this.disposed) return;
+
+    // Schedule per-float expiration so staggered enemy callouts fade smoothly without wiping newer ones
+    for (const fl of this.G.floats) {
+      if (!this.floatSeen.has(fl.id)) {
+        this.floatSeen.add(fl.id);
+        const ttl = fl.ttl ?? (fl.cls === 'a' ? 1450 : 1400);
+        this.schedule(() => {
+          this.floatSeen.delete(fl.id);
+          const before = this.G.floats.length;
+          this.G.floats = this.G.floats.filter((item) => item.id !== fl.id);
+          if (this.G.floats.length !== before) this.emit();
+        }, ttl);
+      }
+    }
+
+    if (Object.keys(this.G.flash).length) {
+      if (this.flashTimer !== null) window.clearTimeout(this.flashTimer);
+      this.flashTimer = window.setTimeout(() => {
+        if (this.disposed) return;
+        this.G.flash = {};
+        this.onUpdate({ ...this.G, flash: {} });
+      }, 480);
+    }
+
+    this.G.undoCount = this.undoStack.length;
+    this.onUpdate({
+      ...this.G,
+      p: { ...this.G.p, st: { ...this.G.p.st } },
+      foes: this.G.foes.map((f) => ({ ...f, st: { ...f.st }, hand: [...f.hand] })),
+      mv: { draw: [...this.G.mv.draw], disc: [...this.G.mv.disc], hand: [...this.G.mv.hand] },
+      at: { draw: [...this.G.at.draw], disc: [...this.G.at.disc], hand: [...this.G.at.hand] },
+      obs: this.G.obs.map((o) => ({ ...o })),
+      fire: { ...this.G.fire },
+      smoke: { ...this.G.smoke },
+      attacks: this.G.attacks.map((a) => ({ ...a })),
+      floats: [...this.G.floats],
+      flash: { ...this.G.flash },
+      log: [...this.G.log],
+      reactionMoves: [...this.G.reactionMoves],
+      stagedReactions: this.G.stagedReactions.map((r) => ({ ...r, path: [...r.path] })),
+      energizeArmed: this.G.energizeArmed,
+      recycleArmed: this.G.recycleArmed,
+      undoCount: this.G.undoCount,
+      items: this.G.items.map((it) => ({ ...it })),
+      cardsPlayed: this.G.cardsPlayed,
+    });
+  }
+
+  private mvFind(u: number | 'walk'): HandCard | null {
+    if (u === 'walk') return this.G.walkUsed ? null : { k: 'walk', u: 'walk' };
+    return this.G.mv.hand.find((c) => c.u === u) ?? null;
+  }
+
+  private movePlayer(d: MoveCardDef, to: Point) {
+    const ox = this.G.p.x;
+    const oy = this.G.p.y;
+    const airborne = !!(d.jump || d.air);
+    const path = airborne ? [to] : (findMovePath(this.G, { x: ox, y: oy }, to, d.r ?? 1, { king: !!d.king }) ?? [to]);
+    if (airborne) {
+      sound.jump();
+      spawnJumpArc({ x: ox, y: oy }, to, (hidden) => {
+        this.G.jumpHide = hidden;
+        this.emit();
+      });
+    } else {
+      sound.move();
+      spawnMoveTrail(PLAYER_SVG, [{ x: ox, y: oy }, ...path]);
+    }
+    this.G.p.x = to.x;
+    this.G.p.y = to.y;
+    if (!airborne) {
+      const target = { t: 'player', x: this.G.p.x, y: this.G.p.y, hp: this.G.p.hp };
+      burnMove(this.G, target, path, 'You');
+      this.G.p.hp = target.hp;
+      smokeMove(this.G, this.G.p, path, 'You');
+    }
+    if (d.trail) trailFrom(this.G, ox, oy);
+  }
+
+  pickCard(type: DeckType, u: number | 'walk') {
+    const G = this.G;
+    if (G.busy || G.over || G.phase === 'enemyResponse') return;
+    if (G.phase !== 'player' && G.phase !== 'reaction') return;
+
+    // Recycle mode: clicking any non-walk card recycles it for +1 Energy
+    if (G.recycleArmed) {
+      if (u === 'walk') return;
+      this.recycleCard(type, u as number);
+      return;
+    }
+
+    if (G.phase === 'reaction' && type !== 'mv') return;
+    if (G.phase === 'reaction' && !this.mvFind(u)) return;
+    if (G.sel && G.sel.u === u) {
+      G.sel = null;
+      G.aim = null;
+      sound.click();
+      this.emit();
+      return;
+    }
+    const deck = type === 'mv' ? G.mv : G.at;
+    const c = type === 'mv' && u === 'walk' ? this.mvFind('walk') : deck.hand.find((x) => x.u === u) ?? null;
+    if (!c) return;
+    const base = type === 'mv' ? MOVES[c.k] : ATKS[c.k];
+    const wantsEn = G.energizeArmed && canEnergize(type, base, G.phase) && base.c + ENERGIZE_COST <= G.en;
+    const effCost = base.c + (wantsEn ? ENERGIZE_COST : 0);
+    if (effCost > G.en) return;
+
+    if (type === 'mv') {
+      const m = base as MoveCardDef;
+      if (m.kind === 'barrier' && !m.rock && G.phase !== 'reaction') return;
+      if (G.phase === 'reaction' && m.kind !== 'barrier' && !m.v) return;
+
+      // Reaction phase barrier cards (Guard, Counter, Stone Wall) stage immediately on click
+      if (G.phase === 'reaction' && m.kind === 'barrier') {
+        this.pushUndo();
+        const eff = wantsEn ? applyEnergizeMove(m, G.phase) : m;
+        const blockAmt = eff.block ?? 0;
+        const counterAmt = eff.counter ? blockAmt : 0;
+        const from = projectedPlayerPos(G);
+        G.en -= eff.c;
+        G.mv.hand = G.mv.hand.filter((x) => x.u !== c.u);
+        G.reactionGuard += blockAmt;
+        G.counterPower += counterAmt;
+        G.stagedReactions.push({
+          kind: 'barrier',
+          card: c,
+          k: c.k,
+          en: wantsEn,
+          cost: eff.c,
+          from,
+          to: from,
+          path: [],
+          v: 0,
+          block: blockAmt,
+          counter: counterAmt,
+          rock: !!eff.rock,
+        });
+        G.sel = null;
+        G.aim = null;
+        G.energizeArmed = false;
+        sound.shield();
+        if (blockAmt > 0) addFloat(G, from.x, from.y, `Shield +${blockAmt}`, 'b');
+        G.log.push(
+          `Staged ${eff.n}${wantsEn ? ' (+)' : ''}${blockAmt ? ` (+D-${blockAmt})` : ''}${eff.rock ? ' (Wall)' : ''}.`,
+        );
+        this.emit();
+        return;
+      }
+    }
+
+    sound.click();
+    G.aim = null;
+    G.sel = { type, u, k: c.k, en: wantsEn };
+    this.emit();
+  }
+
+  toggleEnergize() {
+    const G = this.G;
+    if (G.busy || G.over || (G.phase !== 'player' && G.phase !== 'reaction')) return;
+    const nextArmed = !G.energizeArmed;
+    G.energizeArmed = nextArmed;
+    if (nextArmed) G.recycleArmed = false;
+    if (G.sel) {
+      const base = G.sel.type === 'mv' ? MOVES[G.sel.k] : ATKS[G.sel.k];
+      if (canEnergize(G.sel.type, base, G.phase) && (!nextArmed || base.c + ENERGIZE_COST <= G.en)) {
+        G.sel.en = nextArmed;
+      } else if (!nextArmed) {
+        G.sel.en = false;
+      }
+    }
+    sound.click();
+    this.emit();
+  }
+
+  toggleRecycle() {
+    const G = this.G;
+    const canAct = G.phase === 'player' || (G.phase === 'reaction' && G.attacks.length > 0);
+    if (G.busy || G.over || !canAct || G.recycledThisTurn || G.en >= G.max) return;
+    const next = !G.recycleArmed;
+    G.recycleArmed = next;
+    if (next) {
+      G.energizeArmed = false;
+      G.sel = null;
+      G.aim = null;
+    }
+    sound.click();
+    this.emit();
+  }
+
+  recycleCard(type: DeckType, u: number) {
+    const G = this.G;
+    const canAct = G.phase === 'player' || (G.phase === 'reaction' && G.attacks.length > 0);
+    if (G.busy || G.over || !canAct || G.recycledThisTurn || G.en >= G.max) return;
+    const d = type === 'mv' ? G.mv : G.at;
+    const c = d.hand.find((x) => x.u === u);
+    if (!c) return;
+    this.pushUndo();
+    d.hand = d.hand.filter((x) => x.u !== u);
+    G.en = Math.min(G.max, G.en + 1);
+    G.recycledThisTurn = true;
+    G.recycleArmed = false;
+    if (G.sel && G.sel.u === u) {
+      G.sel = null;
+      G.aim = null;
+    }
+    if (G.reactionMove && G.reactionMove.u === u) G.reactionMove = null;
+    const label = type === 'mv' ? MOVES[c.k].n : ATKS[c.k].n;
+    addFloat(G, G.p.x, G.p.y, '+1 Energy', 'e');
+    G.log.push(`Recycled ${label}: +1 energy (removed from this battle).`);
+    sound.absorb();
+    this.emit();
+  }
+
+  useItem(uid: number) {
+    const G = this.G;
+    if (G.busy || G.over) return;
+    if (G.phase !== 'player' && G.phase !== 'reaction') return;
+    const item = G.items.find((it) => it.uid === uid);
+    if (!item) return;
+
+    this.pushUndo();
+    const def = FORGE_ITEMS[item.id];
+    G.items = G.items.filter((it) => it.uid !== uid);
+
+    if (item.id === 'ember_flask') {
+      const target = [...G.foes]
+        .filter((f) => f.hp > 0)
+        .sort((a, b) => dd(a, G.p) - dd(b, G.p))[0];
+      if (target) {
+        hurtEntity(G, target, 3);
+        igniteTiles(G, [{ x: target.x, y: target.y }]);
+        sound.explosion();
+        spawnVfx('fire', target.x, target.y, '#ff6b2b');
+        G.log.push(`Used ${def.name}: scorched ${entityName(target)} (-3) and ignited its tile.`);
+      } else {
+        G.log.push(`Used ${def.name}.`);
+      }
+    } else if (item.id === 'basalt_tonic') {
+      const maxHp = G.mods?.maxHp ?? PLAYER_MAX_HP;
+      const before = G.p.hp;
+      G.p.hp = Math.min(maxHp, G.p.hp + 5);
+      const gained = G.p.hp - before;
+      if (G.phase === 'reaction') G.reactionGuard += 2;
+      sound.heal();
+      spawnVfx('heal', G.p.x, G.p.y, '#52bd84');
+      if (gained > 0) addFloat(G, G.p.x, G.p.y, `+${gained} HP`, 'g');
+      if (G.phase === 'reaction') addFloat(G, G.p.x, G.p.y, 'Shield +2', 'b');
+      G.log.push(`Used ${def.name}: restored ${gained} HP${G.phase === 'reaction' ? ' and gained +2 Shield.' : '.'}`);
+    } else if (item.id === 'cinder_draught') {
+      G.en = Math.min(G.max, G.en + 4);
+      sound.absorb();
+      spawnVfx('shield', G.p.x, G.p.y, '#f0b93c');
+      addFloat(G, G.p.x, G.p.y, '+4 Energy', 'e');
+      G.log.push(`Used ${def.name}: recovered +4 Energy.`);
+    }
+
+    if (checkBattleEnd(G) && G.over === 'win') sound.victory();
+    this.emit();
+  }
+
+  tapCell(x: number, y: number) {
+    const G = this.G;
+    if (G.busy || G.over || !G.sel) return;
+    const s = G.sel;
+    const c = s.type === 'mv' ? this.mvFind(s.u) : G.at.hand.find((q) => q.u === s.u) ?? null;
+    if (!c) return;
+
+    if (s.type === 'mv') {
+      const d = selMoveDef(G, s);
+      if (d.c > G.en) return;
+      if (G.phase === 'reaction' && d.kind === 'barrier') return;
+      if (G.phase === 'reaction') {
+        const from = projectedPlayerPos(G);
+        if (!validMv(G, x, y, d, from)) return;
+        const airborne = !!(d.jump || d.air);
+        const path = airborne ? [{ x, y }] : (findMovePath(G, from, { x, y }, d.r ?? 1, { king: !!d.king }) ?? [{ x, y }]);
+        const mvSpd = effectiveSpeed(G.p, d.v ?? 0) + (G.mods?.dodgeSpeedBonus ?? 0);
+        const blockAmt = d.block ?? 0;
+
+        this.pushUndo();
+        G.en -= d.c;
+        if (c.u === 'walk') G.walkUsed = true;
+        else G.mv.hand = G.mv.hand.filter((q) => q.u !== c.u);
+
+        G.reactionGuard += blockAmt;
+        G.reactionMoves.push({ to: { x, y }, v: mvSpd });
+        G.stagedReactions.push({
+          kind: 'move',
+          card: c,
+          k: c.k,
+          en: s.en,
+          cost: d.c,
+          from,
+          to: { x, y },
+          path,
+          v: mvSpd,
+          block: blockAmt,
+          counter: 0,
+          airborne,
+          trail: !!d.trail,
+        });
+        G.sel = null;
+        G.reactionMove = null;
+        G.energizeArmed = false;
+        sound.click();
+        G.log.push(
+          `Staged ${d.n}${s.en ? ' (+)' : ''} (V${mvSpd}${blockAmt ? ` · +D-${blockAmt}` : ''}). Add another or Resolve.`,
+        );
+        this.emit();
+        return;
+      }
+      if (G.phase !== 'player' || !validMv(G, x, y, d)) return;
+      if (d.rock) {
+        this.pushUndo();
+        if (!placeWallAt(G, x, y, false)) {
+          this.undoStack.pop();
+          G.undoCount = this.undoStack.length;
+          return;
+        }
+        G.en -= d.c;
+        spendPlayerCard(G, 'mv', c);
+        G.cardsPlayed += 1;
+        G.energizeArmed = false;
+        G.log.push(`You raise a barrier with ${d.n}${s.en ? ' (+)' : ''}.`);
+        G.sel = null;
+        sound.hit();
+        checkBattleEnd(G);
+        this.emit();
+        return;
+      }
+      this.pushUndo();
+      G.en -= d.c;
+      spendPlayerCard(G, 'mv', c);
+      if (c.u !== 'walk') G.cardsPlayed += 1;
+      G.energizeArmed = false;
+      this.movePlayer(d, { x, y });
+      G.log.push(`You used ${d.n}${s.en ? ' (+)' : ''}.`);
+      G.sel = null;
+      checkBattleEnd(G);
+      this.emit();
+      return;
+    }
+
+    const d = selAtkDef(G, s);
+    if (d.c > G.en || G.phase !== 'player' || !validAt(G, x, y, d)) return;
+    // Touch-friendly 2-tap: first tap previews path/AoE, second tap on same tile fires immediately
+    if (G.aim && G.aim.x === x && G.aim.y === y) {
+      this.confirmAttack();
+      return;
+    }
+    G.aim = { x, y };
+    sound.click();
+    this.emit();
+  }
+
+  confirmAttack() {
+    const G = this.G;
+    if (G.busy || G.over || G.phase !== 'player' || !G.sel || G.sel.type !== 'at' || !G.aim) return;
+    const s = G.sel;
+    const c = G.at.hand.find((q) => q.u === s.u);
+    if (!c) return;
+    const d = selAtkDef(G, s);
+    const { x, y } = G.aim;
+    if (d.c > G.en || !validAt(G, x, y, d)) return;
+
+    this.pushUndo();
+    G.aim = null;
+    G.en -= d.c;
+    spendPlayerCard(G, 'at', c);
+    G.cardsPlayed += 1;
+    G.sel = null;
+    G.energizeArmed = false;
+    G.recycleArmed = false;
+    const { tiles, path } = atkTiles(G, d, x, y);
+    if (d.fire) igniteTiles(G, [...path, ...tiles]);
+
+    const victims = G.foes.filter((f) => tiles.some((t) => t.x === f.x && t.y === f.y));
+    const hitObs = G.obs.filter((o) => tiles.some((t) => t.x === o.x && t.y === o.y));
+    if (!victims.length && !hitObs.length) {
+      G.log.push(`${d.n} hits empty ground.`);
+      sound.click();
+      this.emit();
+      return;
+    }
+    playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, tiles, { line: !!d.line && d.shape !== 'cone', lob: !!d.lob });
+    G.pendingPlayerAttack = {
+      name: d.n,
+      damage: effectiveDamage(G.p, d.d),
+      speed: d.v,
+      tiles,
+      path,
+      line: !!d.line && d.shape !== 'cone',
+      from: { x: G.p.x, y: G.p.y },
+      aimEnd: { x, y },
+      center: tiles[0],
+      st: d.st,
+      push: d.push,
+      pull: d.pull,
+      brk: d.brk,
+      obs: hitObs.map((o) => o.u),
+      victims: victims.map((f) => f.u),
+    };
+    G.phase = 'enemyResponse';
+    G.busy = true;
+    G.log.push(`You telegraph ${d.n}${s.en ? ' (+)' : ''}${victims.length ? `. ${victims.length} foe(s) react.` : '.'}`);
+    this.emit();
+    this.schedule(() => this.resolvePlayerAttack(), 350);
+  }
+
+  private resolvePlayerAttack() {
+    const G = this.G;
+    const p = G.pendingPlayerAttack;
+    if (!p || G.phase !== 'enemyResponse') return;
+
+    for (const id of p.victims) {
+      const f = G.foes.find((o) => o.u === id);
+      if (!f) continue;
+      let blocked = 0;
+      let evaded = false;
+      const lethal = f.hp <= p.damage;
+      const stun = (f.st.stunned ?? 0) > 0;
+      const willReact = (c: { c?: number }) => !stun && (lethal || f.en - (c.c || 1) >= 1 || Math.random() < 0.35);
+
+      const reaction = f.hand.find(
+        (c) => c.type === 'dodge' && effectiveSpeed(f, c.v) >= p.speed && (c.m ?? 0) > 0 && f.en >= (c.c || 1) && willReact(c),
+      );
+      if (reaction && reaction.m) {
+        const options: Array<{ x: number; y: number; path: Point[]; s: number }> = [];
+        for (let qy = 0; qy < GRID_SIZE; qy++) {
+          for (let qx = 0; qx < GRID_SIZE; qx++) {
+            const q = { x: qx, y: qy };
+            const dist = dd(f, q);
+            if (dist < 1 || dist > reaction.m) continue;
+            if (p.tiles.some((t) => t.x === q.x && t.y === q.y)) continue;
+            const dPath = findMovePath(G, { x: f.x, y: f.y }, q, reaction.m, { ignoreId: f.u, isEnemy: true });
+            if (dPath) options.push({ x: q.x, y: q.y, path: dPath, s: 0 });
+          }
+        }
+        if (options.length) {
+          const want = getEnemyDef(f.t)?.want ?? 1;
+          options.forEach((q) => {
+            const onFire = G.fire[`${q.x},${q.y}`] ? 100 : 0;
+            const pathFire = q.path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 60 : 0;
+            const onLine = p.line && p.path.some((pt) => pt.x === q.x && pt.y === q.y) ? 80 : 0;
+            q.s = Math.abs(dd(q, G.p) - want) + onFire + pathFire + onLine + Math.random() * 0.5;
+          });
+          options.sort((a, b) => a.s - b.s);
+          const q = options[0];
+          const ox = f.x;
+          const oy = f.y;
+          spawnMoveTrail(foeAvatar(f), [{ x: ox, y: oy }, ...q.path]);
+          f.x = q.x;
+          f.y = q.y;
+          if (reaction.smoke) {
+            smokeTiles(G, [{ x: ox, y: oy }]);
+            addFloat(G, ox, oy, 'SMOKE', 'a', undefined, 1300);
+            G.log.push(`${entityName(f)} drops ash smoke while escaping.`);
+          }
+          spendEnemyCard(G, f, reaction);
+          evaded = true;
+          addFloat(G, f.x, f.y, `DODGE`, 'a', undefined, 1350);
+          G.log.push(`${entityName(f)} uses ${reaction.n} to evade ${p.name}.`);
+          burnMove(G, f, q.path);
+          smokeMove(G, f, q.path);
+        }
+      }
+
+      if (!evaded) {
+        const guard = f.hand.find(
+          (c) =>
+            (c.type === 'guard' || (c.type === 'dodge' && (c.block ?? 0) > 0)) &&
+            f.en >= (c.c || 1) &&
+            willReact(c) &&
+            (c.type === 'dodge' || effectiveSpeed(f, c.v) >= p.speed),
+        );
+        if (guard) {
+          blocked = guard.block ?? 1;
+          spendEnemyCard(G, f, guard);
+          addFloat(G, f.x, f.y, `GUARD -${blocked}`, 'a', undefined, 1350);
+          G.log.push(`${entityName(f)} guards with ${guard.n} (D-${blocked}).`);
+        }
+        if (p.tiles.some((t) => t.x === f.x && t.y === f.y)) {
+          const armor = f.armor || 0;
+          const totalPrevented = Math.min(p.damage, blocked + armor);
+          const dmg = Math.max(0, p.damage - totalPrevented);
+          f.hp -= dmg;
+          if (dmg > 0) addFloat(G, f.x, f.y, `-${dmg}`, 'd', 'p');
+          if (totalPrevented > 0) addFloat(G, f.x, f.y, `Block ${totalPrevented}`, 'b');
+          if (dmg === 0 && totalPrevented === 0) addFloat(G, f.x, f.y, '0', 'm');
+          if (p.st) addStatus(G, f, p.st);
+          G.log.push(`${p.name} strikes ${entityName(f)} (-${dmg}${armor ? ` · armor -${armor}` : ''}).`);
+        } else {
+          G.log.push(`${entityName(f)} cleared the area before impact.`);
+        }
+      }
+    }
+
+    if (p.line && p.from && p.aimEnd) {
+      const ray = lineTiles(p.from, p.aimEnd);
+      const first = ray.find((t) => G.foes.some((f) => f.hp > 0 && f.x === t.x && f.y === t.y) || obsAt(G, t.x, t.y));
+      if (first) {
+        const interceptor = G.foes.find((f) => f.hp > 0 && f.x === first.x && f.y === first.y);
+        if (interceptor && !p.victims.includes(interceptor.u)) {
+          const idmg = hurtEntity(G, interceptor, p.damage);
+          if (p.st) addStatus(G, interceptor, p.st);
+          G.log.push(`${p.name} intercepts ${entityName(interceptor)} along the line (-${idmg}).`);
+        } else if (interceptor && p.victims.includes(interceptor.u) && !p.tiles.some((t) => t.x === interceptor.x && t.y === interceptor.y)) {
+          const idmg = hurtEntity(G, interceptor, p.damage);
+          if (p.st) addStatus(G, interceptor, p.st);
+          G.log.push(`${p.name} clips ${entityName(interceptor)} along the line (-${idmg}).`);
+        }
+      }
+    }
+
+    p.obs.forEach((id) => {
+      const o = G.obs.find((q) => q.u === id);
+      if (o) hurtEntity(G, o, p.damage);
+    });
+
+    if (p.push || p.pull) {
+      const n = p.push ?? p.pull ?? 0;
+      const c = p.center;
+      const inT = (e: Point) => p.tiles.some((t) => t.x === e.x && t.y === e.y);
+      const targets: Array<{ t: string; x: number; y: number; hp: number; armor?: number }> = [...G.foes, ...G.obs];
+      targets
+        .filter((e) => e.hp > 0 && inT(e))
+        .sort((a, b) => dd(b, c) - dd(a, c))
+        .forEach((e) => {
+          const origin = e.x === c.x && e.y === c.y ? G.p : c;
+          if (e.x === origin.x && e.y === origin.y) return;
+          let dx = e.x - origin.x;
+          let dy = e.y - origin.y;
+          if (!dx && !dy) return;
+          if (Math.abs(dx) >= Math.abs(dy)) {
+            dx = Math.sign(dx);
+            dy = 0;
+          } else {
+            dy = Math.sign(dy);
+            dx = 0;
+          }
+          if (p.pull) {
+            dx = -dx;
+            dy = -dy;
+          }
+          pushEntity(G, e, dx, dy, n);
+        });
+    }
+
+    cleanObstacles(G);
+    G.pendingPlayerAttack = null;
+    G.busy = false;
+    G.phase = 'player';
+    if (checkBattleEnd(G) && G.over === 'win') sound.victory();
+    this.emit();
+  }
+
+  confirmReactionMove() {
+    const G = this.G;
+    if (G.phase !== 'reaction' || !G.reactionMove) return;
+    const pending = G.reactionMove;
+    const c = this.mvFind(pending.u);
+    if (!c) return;
+    const d = selMoveDef(G, pending);
+    if (d.c > G.en || !validMv(G, pending.x, pending.y, d)) return;
+    G.en -= d.c;
+    spendPlayerCard(G, 'mv', c);
+    if (c.u !== 'walk') G.cardsPlayed += 1;
+    this.movePlayer(d, { x: pending.x, y: pending.y });
+    const mvSpd = effectiveSpeed(G.p, d.v ?? 0) + (G.mods?.dodgeSpeedBonus ?? 0);
+    G.reactionMoves.push({ to: { x: pending.x, y: pending.y }, v: mvSpd });
+    const tag = pending.en ? ' (+)' : '';
+    const blockAmt = d.block ?? 0;
+    if (blockAmt > 0) {
+      G.reactionGuard += blockAmt;
+      G.log.push(`Chained ${d.n}${tag} (V-${mvSpd} · +D-${blockAmt} · Shield D-${G.reactionGuard}).`);
+    } else {
+      G.log.push(`Chained ${d.n}${tag} (V-${mvSpd}).`);
+    }
+    G.reactionMove = null;
+    G.sel = null;
+    checkBattleEnd(G);
+    this.emit();
+  }
+
+  confirmBarrier() {
+    const G = this.G;
+    if (G.phase !== 'reaction' || !G.attacks.length || !G.sel || MOVES[G.sel.k].kind !== 'barrier') return;
+    const c = G.mv.hand.find((x) => x.u === G.sel!.u);
+    const d = MOVES[G.sel.k];
+    if (!c || G.en < d.c) return;
+    G.en -= d.c;
+    spendPlayerCard(G, 'mv', c);
+    G.cardsPlayed += 1;
+    G.reactionMove = null;
+    G.sel = null;
+    const blockAmt = d.block ?? 0;
+    G.reactionGuard += blockAmt;
+    if (d.counter) G.counterPower += blockAmt;
+    sound.shield();
+    spawnVfx('shield', G.p.x, G.p.y, d.counter ? '#ff9f43' : '#6b9df2');
+    if (d.rock) barrierRock(G);
+    G.log.push(
+      `Used ${d.n}${d.rock ? ': raised stone barrier.' : ` (total shield: D-${G.reactionGuard}).`}${d.counter ? ' Reflects melee damage.' : ''}`,
+    );
+    if (!G.attacks.length) {
+      this.resetReaction();
+      this.emit();
+      this.finishEnemyTurn();
+      return;
+    }
+    this.emit();
+  }
+
+  undo() {
+    const G = this.G;
+    if (G.busy || G.over) return;
+    if (G.aim) {
+      G.aim = null;
+      sound.click();
+      this.emit();
+      return;
+    }
+    if (G.sel) {
+      G.sel = null;
+      sound.click();
+      this.emit();
+      return;
+    }
+    const prev = this.undoStack.pop();
+    if (!prev) return;
+    this.G = prev;
+    this.G.undoCount = this.undoStack.length;
+    this.G.log = [...this.G.log, 'Undid last action.'];
+    sound.click();
+    this.emit();
+  }
+
+  undoReaction() {
+    this.undo();
+  }
+
+  acceptHit() {
+    const G = this.G;
+    if (G.busy || G.phase !== 'reaction' || !G.attacks.length) return;
+    G.sel = null;
+    G.reactionMove = null;
+    G.energizeArmed = false;
+    G.recycleArmed = false;
+    this.resolveEnemyHit();
+  }
+
+  private resetReaction() {
+    const G = this.G;
+    G.reactionGuard = 0;
+    G.counterPower = 0;
+    G.energizeArmed = false;
+    G.recycleArmed = false;
+    G.stagedReactions = [];
+    G.reactionMoves = [];
+    G.reactionStart = null;
+    G.reactionMove = null;
+    G.reaction = null;
+    G.attacks = [];
+  }
+
+  private applyHitToPlayer(attack: IncomingAttack, state: { hits: number; total: number; shield: number; counter: number }, reason: string) {
+    const G = this.G;
+    const source = G.foes.find((f) => f.u === attack.foe);
+    const absorbed = Math.min(state.shield, attack.d);
+    state.shield -= absorbed;
+    const dmg = attack.d - absorbed;
+    G.p.hp -= dmg;
+    state.total += dmg;
+    state.hits += 1;
+    if (dmg > 0) addFloat(G, G.p.x, G.p.y, `-${dmg}`, 'd', 'e');
+    if (absorbed > 0) addFloat(G, G.p.x, G.p.y, `Block ${absorbed}`, 'b');
+    if (dmg === 0 && absorbed === 0) addFloat(G, G.p.x, G.p.y, '0', 'm');
+    if (attack.st) {
+      if (dmg > 0) addStatus(G, G.p, attack.st);
+      else {
+        const through: StatusMap = {};
+        if ((attack.st.poisoned ?? 0) > 0) through.poisoned = attack.st.poisoned;
+        if ((attack.st.blinded ?? 0) > 0) through.blinded = attack.st.blinded;
+        if (Object.keys(through).length) addStatus(G, G.p, through);
+      }
+    }
+    const isMelee = !attack.line && !attack.lob && (attack.r || 1) <= 1;
+    if (state.counter > 0 && source && isMelee) {
+      source.hp -= state.counter;
+      addFloat(G, source.x, source.y, `-${state.counter}`, 'd', 'p');
+      addFloat(G, source.x, source.y, 'Counter', 'm');
+      G.log.push(`Counter reflects ${state.counter} damage.`);
+    }
+    G.log.push(`${attack.name} ${reason} (-${dmg}${absorbed ? ` · barrier absorbed ${absorbed}` : ''}).`);
+  }
+
+  private resolveEnemyHit() {
+    const G = this.G;
+    if (G.phase !== 'reaction' || !G.attacks.length) return;
+    const staged = G.stagedReactions.slice();
+    const attacks = G.attacks.slice();
+    const startPos = G.reactionStart ?? { x: G.p.x, y: G.p.y };
+    const state = { hits: 0, total: 0, shield: G.reactionGuard, counter: G.counterPower };
+
+    G.busy = true;
+
+    // 1. Discard staged non-walk cards & count cardsPlayed
+    staged.forEach((act) => {
+      if (act.card.u !== 'walk') {
+        G.mv.disc.push(act.card);
+        G.cardsPlayed += 1;
+      }
+    });
+
+    // 2. Fire staged movement trails / jumps AND barrier VFX simultaneously with enemy attacks
+    let lastPos: Point = { x: startPos.x, y: startPos.y };
+    let usedAir = false;
+    staged.forEach((act) => {
+      if (act.kind === 'move') {
+        if (act.airborne) {
+          usedAir = true;
+          sound.jump();
+          spawnJumpArc(act.from, act.to, (hidden) => {
+            G.jumpHide = hidden;
+            this.emit();
+          });
+        } else {
+          sound.move();
+          spawnMoveTrail(PLAYER_SVG, [act.from, ...act.path]);
+        }
+        lastPos = act.to;
+      } else {
+        sound.shield();
+        spawnVfx('shield', act.from.x, act.from.y, act.counter > 0 ? '#ff9f43' : '#6b9df2');
+        if (act.rock) {
+          const savedPos = { x: G.p.x, y: G.p.y };
+          G.p.x = lastPos.x;
+          G.p.y = lastPos.y;
+          barrierRock(G);
+          G.p.x = savedPos.x;
+          G.p.y = savedPos.y;
+        }
+      }
+    });
+
+    // Fire all incoming enemy attack VFX at the SAME moment
+    attacks.forEach((a) => {
+      const src = G.foes.find((f) => f.u === a.foe);
+      playAttackVfx(
+        a.name,
+        src ? { x: src.x, y: src.y } : null,
+        a.line && a.path.length ? [a.path[a.path.length - 1]] : a.tiles,
+        { line: !!a.line, lob: !!a.lob },
+      );
+    });
+
+    // Move player to final staged spot visually as animations play
+    if (staged.some((s) => s.kind === 'move')) {
+      G.p.x = lastPos.x;
+      G.p.y = lastPos.y;
+      staged
+        .filter((s) => s.kind === 'move')
+        .forEach((act) => {
+          if (!act.airborne) {
+            const target = { t: 'player', x: act.to.x, y: act.to.y, hp: G.p.hp };
+            burnMove(G, target, act.path, 'You');
+            G.p.hp = target.hp;
+            smokeMove(G, G.p, act.path, 'You');
+          }
+          if (act.trail) trailFrom(G, act.from.x, act.from.y);
+        });
+    }
+
+    this.emit();
+
+    const delay = staged.length > 0 || usedAir ? 360 : 220;
+    this.schedule(() => {
+      let dodgedCount = 0;
+      attacks.forEach((a) => {
+        const src = G.foes.find((f) => f.u === a.foe);
+        const pos = posAtImpact(G, a);
+        const tooSlow = G.reactionMoves.some((m) => m.v < a.v);
+
+        if (a.line) {
+          const first = a.path.find(
+            (t) =>
+              G.foes.some((f) => f.hp > 0 && f.u !== a.foe && f.x === t.x && f.y === t.y) ||
+              (pos.x === t.x && pos.y === t.y) ||
+              G.obs.some((o) => o.hp > 0 && o.x === t.x && o.y === t.y),
+          );
+          if (first) {
+            const foe = G.foes.find((f) => f.hp > 0 && f.u !== a.foe && f.x === first.x && f.y === first.y);
+            const playerHit = pos.x === first.x && pos.y === first.y;
+            const obs = G.obs.find((o) => o.hp > 0 && o.x === first.x && o.y === first.y);
+            if (playerHit) {
+              this.applyHitToPlayer(a, state, tooSlow ? 'catches you before the dodge completes' : 'strikes you in the path');
+            } else if (foe) {
+              hurtEntity(G, foe, a.d);
+              dodgedCount += 1;
+              G.log.push(`${a.name} hits ${entityName(foe)} in the path (-${a.d}).`);
+            } else if (obs) {
+              hurtEntity(G, obs, a.d);
+              addFloat(G, obs.x, obs.y, 'Blocked', 'b');
+              dodgedCount += 1;
+              G.log.push(`${a.name} strikes ${OBS[obs.t].n} in the path (-${a.d}).`);
+            }
+          } else {
+            dodgedCount += 1;
+            G.log.push(`${a.name} misses every target in its path.`);
+          }
+        } else {
+          if (a.fire) igniteTiles(G, a.tiles);
+          if (a.smoke) smokeTiles(G, a.tiles);
+          const blkObs = !a.lob && (a.r || 1) > 1 && src ? firstObsBetween(G, src, pos) : null;
+          if (blkObs) {
+            const odmg = hurtEntity(G, blkObs, a.d);
+            addFloat(G, blkObs.x, blkObs.y, 'Blocked', 'b');
+            a._blockedObs = blkObs.u;
+            dodgedCount += 1;
+            G.log.push(`${a.name} is blocked by ${OBS[blkObs.t].n} (-${odmg}).`);
+          } else if (a.tiles.some((t) => t.x === pos.x && t.y === pos.y)) {
+            this.applyHitToPlayer(a, state, tooSlow ? 'catches you before the dodge completes' : 'strikes you');
+          } else {
+            dodgedCount += 1;
+            G.log.push(`You evaded ${a.name}.`);
+          }
+
+          G.foes
+            .filter((f) => f.hp > 0 && f.u !== a.foe && a.tiles.some((t) => t.x === f.x && t.y === f.y))
+            .forEach((f) => {
+              const fdmg = hurtEntity(G, f, a.d);
+              if (a.st) addStatus(G, f, a.st);
+              G.log.push(`${a.name} also strikes ${entityName(f)} (-${fdmg}).`);
+            });
+        }
+      });
+
+      attacks.forEach((a) => {
+        if (a.d <= 0) return;
+        G.obs
+          .filter((o) => o.hp > 0 && o.u !== a._blockedObs && a.tiles.some((t) => t.x === o.x && t.y === o.y))
+          .forEach((o) => hurtEntity(G, o, a.d));
+      });
+      cleanObstacles(G);
+
+      if (dodgedCount > 0) {
+        addFloat(G, G.p.x, G.p.y, 'Dodged', 'g');
+      }
+
+      G.busy = false;
+      this.resetReaction();
+      if (!state.hits) {
+        G.log.push('You escaped every incoming attack.');
+      }
+      this.finishEnemyTurn();
+    }, delay);
+  }
+
+  endTurn() {
+    const G = this.G;
+    if (G.phase !== 'player' || G.busy || G.over || G.sel) return;
+    G.energizeArmed = false;
+    G.recycleArmed = false;
+    const target = { t: 'player', x: G.p.x, y: G.p.y, hp: G.p.hp };
+    burnEndTurn(G, target, 'You');
+    G.p.hp = target.hp;
+    smokeEndTurn(G, G.p, 'You');
+    if (checkBattleEnd(G)) {
+      if (G.over === 'lose') sound.defeat();
+      this.emit();
+      return;
+    }
+    this.beginEnemyTurn();
+  }
+
+  private chooseEnemyMove(f: BattleFoe, maxMove: number, desiredRange: number, danger: Set<string>) {
+    const G = this.G;
+    const isSupport = f.t === 'healer' || f.t === 'summoner' || f.t === 'curser';
+    const isRanged = f.t === 'archer' || f.t === 'bomber';
+    const pathDists = bfsDistMap(G, G.p, f.u);
+    const allies = G.foes.filter((a) => a.hp > 0 && a.u !== f.u);
+    let best: { x: number; y: number; path: Point[] } = { x: f.x, y: f.y, path: [] };
+    let bs = Infinity;
+
+    for (let qy = 0; qy < GRID_SIZE; qy++) {
+      for (let qx = 0; qx < GRID_SIZE; qx++) {
+        const q = { x: qx, y: qy };
+        if ((maxMove === 1 ? cheb(f, q) : dd(f, q)) > maxMove) continue;
+        const path = findMovePath(G, { x: f.x, y: f.y }, q, maxMove, { ignoreId: f.u, isEnemy: true, king: maxMove === 1 });
+        if (path === null) continue;
+        const dist = dd(q, G.p);
+        const pDist = pathDists[`${qx},${qy}`] !== undefined ? pathDists[`${qx},${qy}`] : dist + 4;
+        const fireStepPenalty = path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 40 : 0;
+        const smokeStepPenalty = !isRanged && !isSupport ? 0 : path.some((pt) => smokeAt(G, pt.x, pt.y)) ? 12 : 0;
+        const lineBonus = f.t === 'archer' && isOrthoLine(q, G.p) && hasLineOfSight(G, q, G.p, f.u) ? -8 : 0;
+        let score = 0;
+
+        if (isSupport) {
+          const keepAway = dist <= 1 ? 18 : dist === 2 ? 6 : Math.abs(dist - 3.5) * 1.5;
+          const allyDist = allies.length ? Math.min(...allies.map((a) => dd(q, a))) : 2;
+          const allyFactor = f.t === 'healer' ? allyDist * 1.8 : allyDist * 0.6;
+          score = keepAway + allyFactor;
+        } else if (isRanged) {
+          score = Math.abs(dist - desiredRange) * 2.5 + lineBonus;
+        } else {
+          score = pDist * 2.2 + dist * 0.4;
+          if (q.x === f.x && q.y === f.y && pDist > 1) score += 0.35;
+        }
+
+        score += (danger.has(`${qx},${qy}`) ? 60 : 0) + fireStepPenalty + smokeStepPenalty;
+        if (score < bs) {
+          bs = score;
+          best = { x: qx, y: qy, path };
+        }
+      }
+    }
+    return best;
+  }
+
+  private async beginEnemyTurn() {
+    const G = this.G;
+    if (G.busy || G.over) return;
+    G.phase = 'enemy';
+    G.sel = null;
+    G.recycleArmed = false;
+    G.energizeArmed = false;
+    G.attacks = [];
+    this.clearUndo();
+    G.log.push('Foes recover energy, reposition, and telegraph attacks.');
+
+    const stunned = new Set<number>();
+    G.foes.forEach((f) => {
+      f.en = Math.min(f.maxEn, f.en + ENEMY_ENERGY.regen);
+      if ((f.st.stunned ?? 0) > 0) stunned.add(f.u);
+      tickStatuses(G, f, entityName(f));
+      fillEnemyHand(f, 3);
+    });
+    if (checkBattleEnd(G)) {
+      if (G.over === 'win') sound.victory();
+      this.emit();
+      return;
+    }
+    this.emit();
+    await sleep(180);
+    if (this.disposed) return;
+
+    const target = { x: G.p.x, y: G.p.y };
+    const alliedDanger = new Set<string>();
+    G.foes.forEach((f) =>
+      f.hand
+        .filter((c) => c.type === 'attack' && (c.a ?? 0) > 0 && f.en >= (c.c || 1))
+        .forEach((c) => areaTiles(target, c.a).forEach((t) => alliedDanger.add(`${t.x},${t.y}`))),
+    );
+    Object.keys(G.fire).forEach((k) => alliedDanger.add(k));
+
+    for (const f of [...G.foes]) {
+      if (f.hp <= 0) continue;
+      if (stunned.has(f.u)) {
+        addFloat(G, f.x, f.y, 'STUNNED', 'a', undefined, 1350);
+        G.log.push(`${entityName(f)} is stunned and loses its turn.`);
+        this.emit();
+        await sleep(300);
+        if (this.disposed) return;
+        continue;
+      }
+
+      const def = getEnemyDef(f.t);
+      const maxMove = def?.m ?? 1;
+
+      const healCard = f.hand.find((c) => c.type === 'heal' && f.en >= (c.c || 1));
+      if (healCard) {
+        const injured = G.foes
+          .filter((a) => a.hp > 0 && a.hp < a.maxHp && dd(f, a) <= (healCard.r ?? 3))
+          .sort((a, b) => a.hp - b.hp)[0];
+        if (injured) {
+          const gain = Math.min(healCard.heal ?? 3, injured.maxHp - injured.hp);
+          injured.hp += gain;
+          sound.heal();
+          spawnVfx('heal', injured.x, injured.y, '#52bd84');
+          addFloat(G, f.x, f.y, healCard.n, 'a', undefined, 1350);
+          addFloat(G, injured.x, injured.y, `+${gain} HP`, 'g');
+          spendEnemyCard(G, f, healCard);
+          G.log.push(`${entityName(f)} uses ${healCard.n} on ${entityName(injured)} (+${gain}).`);
+          this.emit();
+          await sleep(320);
+          if (this.disposed) return;
+          continue;
+        }
+      }
+
+      const buffCard = f.hand.find((c) => c.type === 'buff' && f.en >= (c.c || 1));
+      if (buffCard) {
+        const ally = G.foes
+          .filter((a) => a.hp > 0 && (a.armor || 0) < 2 && dd(f, a) <= (buffCard.r ?? 3))
+          .sort((a, b) => (a.armor || 0) - (b.armor || 0))[0];
+        if (ally) {
+          const armGain = buffCard.buffArmor ?? 1;
+          ally.armor = (ally.armor || 0) + armGain;
+          sound.shield();
+          spawnVfx('shield', ally.x, ally.y, '#7aa7ff');
+          addFloat(G, f.x, f.y, buffCard.n, 'a', undefined, 1350);
+          addFloat(G, ally.x, ally.y, `+${armGain} Armor`, 'b');
+          spendEnemyCard(G, f, buffCard);
+          G.log.push(`${entityName(f)} fortifies ${entityName(ally)}.`);
+          this.emit();
+          await sleep(320);
+          if (this.disposed) return;
+          continue;
+        }
+      }
+
+      const summonCard = f.hand.find((c) => c.type === 'summon' && f.en >= (c.c || 1));
+      if (summonCard && summonCard.summon) {
+        const aliveMinions = G.foes.filter((m) => m.hp > 0 && m.owner === f.u).length;
+        if (aliveMinions < 2 && G.foes.length < 7) {
+          const spot = orthoNeighbors(f).find(
+            (q) => !blockerAt(G, q.x, q.y) && !(G.p.x === q.x && G.p.y === q.y) && !G.fire[`${q.x},${q.y}`],
+          );
+          const sDef = getEnemyDef(summonCard.summon);
+          if (spot && sDef) {
+            const minion = makeFoe(summonCard.summon, spot.x, spot.y, { owner: f.u });
+            fillEnemyHand(minion, 2);
+            G.foes.push(minion);
+            spawnVfx(
+              summonCard.summon === 'elem_fire' ? 'fire' : 'impact',
+              spot.x,
+              spot.y,
+              summonCard.summon === 'elem_fire' ? '#ff6b2b' : '#b8a57a',
+            );
+            addFloat(G, f.x, f.y, 'SUMMON', 'a', undefined, 1350);
+            spendEnemyCard(G, f, summonCard);
+            G.log.push(`${entityName(f)} manifests ${sDef.n}.`);
+            this.emit();
+            await sleep(340);
+            if (this.disposed) return;
+            continue;
+          }
+        }
+      }
+
+      const candidates = f.hand
+        .filter((c) => c.type === 'attack' && f.en >= (c.c || 1))
+        .sort(
+          (a, b) =>
+            ((b.d ?? 0) * 0.25 + (b.v ?? 0) * 0.12 + (b.smoke ? 0.4 : 0)) -
+            ((a.d ?? 0) * 0.25 + (a.v ?? 0) * 0.12 + (a.smoke ? 0.4 : 0)),
+        );
+
+      let chosen = null;
+      let moveTo: { x: number; y: number; path: Point[] } | null = null;
+
+      for (const c of candidates) {
+        const atkR = effectiveRange(f, c.r);
+        let best: { x: number; y: number; path: Point[] } | null = null;
+        let bestScore = Infinity;
+        for (let qy = 0; qy < GRID_SIZE; qy++) {
+          for (let qx = 0; qx < GRID_SIZE; qx++) {
+            const q = { x: qx, y: qy };
+            if ((maxMove === 1 ? cheb(f, q) : dd(f, q)) > maxMove) continue;
+            const path = findMovePath(G, { x: f.x, y: f.y }, q, maxMove, { ignoreId: f.u, isEnemy: true, king: maxMove === 1 });
+            if (path === null) continue;
+            const dist = dd(q, target);
+            const inLine = !c.line || isOrthoLine(q, target);
+            const inRange = dist >= 1 && dist <= atkR && inLine;
+            const los = !!c.lob || atkR <= 1 || (inLine && hasLineOfSight(G, q, target, f.u));
+            const fireStepPenalty = path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 40 : 0;
+            const score =
+              (inRange && los ? 0 : 100 + Math.max(0, dist - atkR) * 10) +
+              path.length * 0.1 +
+              (alliedDanger.has(`${q.x},${q.y}`) ? 60 : 0) +
+              fireStepPenalty;
+            if (score < bestScore) {
+              bestScore = score;
+              best = { x: qx, y: qy, path };
+            }
+          }
+        }
+        if (best && bestScore < 100) {
+          chosen = c;
+          moveTo = best;
+          break;
+        }
+      }
+
+      if (chosen) {
+        const atkR = effectiveRange(f, chosen.r);
+        if (moveTo && (moveTo.x !== f.x || moveTo.y !== f.y)) {
+          const ox0 = f.x;
+          const oy0 = f.y;
+          spawnMoveTrail(foeAvatar(f), [{ x: ox0, y: oy0 }, ...moveTo.path]);
+          f.x = moveTo.x;
+          f.y = moveTo.y;
+          burnMove(G, f, moveTo.path);
+          smokeMove(G, f, moveTo.path);
+          if (f.hp <= 0) continue;
+          G.log.push(`${entityName(f)} repositions to strike.`);
+        }
+        if (
+          dd(f, target) <= atkR &&
+          (!chosen.line || isOrthoLine(f, target)) &&
+          (!!chosen.lob || atkR <= 1 || hasLineOfSight(G, f, target)) &&
+          f.en >= (chosen.c || 1)
+        ) {
+          const path = lineTiles(f, target);
+          if (chosen.line && !path.length) {
+            addFloat(G, f.x, f.y, 'NO LINE', 'a', undefined, 1250);
+            G.log.push(`${entityName(f)} loses line alignment for ${chosen.n}.`);
+            this.emit();
+            await sleep(240);
+            if (this.disposed) return;
+            continue;
+          }
+          const tiles = chosen.line ? path : areaTiles(target, chosen.a);
+          G.attacks.push({
+            foe: f.u,
+            name: chosen.n,
+            tiles,
+            path,
+            d: effectiveDamage(f, chosen.d ?? 0),
+            v: effectiveSpeed(f, chosen.v),
+            card: chosen.uid,
+            st: chosen.st,
+            line: !!chosen.line,
+            lob: !!chosen.lob,
+            r: atkR,
+            a: chosen.a ?? 0,
+            fire: !!chosen.fire,
+            smoke: !!chosen.smoke,
+          });
+          spendEnemyCard(G, f, chosen);
+          addFloat(G, f.x, f.y, `${chosen.n}!`, 'a', undefined, 1550);
+          G.log.push(`${entityName(f)} telegraphs ${chosen.n}.`);
+        } else {
+          addFloat(G, f.x, f.y, 'BLOCKED', 'a', undefined, 1250);
+          G.log.push(`${entityName(f)} could not complete its attack.`);
+        }
+        this.emit();
+        await sleep(320);
+        if (this.disposed) return;
+      } else {
+        const desired = def?.want ?? 1;
+        const to = this.chooseEnemyMove(f, maxMove, desired, alliedDanger);
+        if (to.x !== f.x || to.y !== f.y) {
+          const ox0 = f.x;
+          const oy0 = f.y;
+          spawnMoveTrail(foeAvatar(f), [{ x: ox0, y: oy0 }, ...to.path]);
+          f.x = to.x;
+          f.y = to.y;
+          burnMove(G, f, to.path);
+          smokeMove(G, f, to.path);
+          addFloat(G, f.x, f.y, 'MOVE', 'a', undefined, 1200);
+          G.log.push(`${entityName(f)} repositions.`);
+        } else {
+          addFloat(G, f.x, f.y, 'HOLD', 'a', undefined, 1200);
+          G.log.push(`${entityName(f)} holds position.`);
+        }
+        this.emit();
+        await sleep(260);
+        if (this.disposed) return;
+      }
+    }
+
+    if (!G.attacks.length) {
+      G.log.push('No foes telegraphed an attack.');
+      this.finishEnemyTurn();
+      return;
+    }
+    this.clearUndo();
+    G.phase = 'reaction';
+    G.reaction = { tiles: G.attacks.flatMap((a) => a.tiles) };
+    G.reactionStart = { x: G.p.x, y: G.p.y };
+    G.reactionMoves = [];
+    G.log.push(`${G.attacks.length} incoming attack(s). Stage dodges, guards, or resolve now.`);
+    this.emit();
+  }
+
+  private finishEnemyTurn() {
+    const G = this.G;
+    G.reaction = null;
+    G.attacks = [];
+    G.phase = 'enemy';
+    if (checkBattleEnd(G)) {
+      if (G.over === 'win') sound.victory();
+      else sound.defeat();
+      this.emit();
+      return;
+    }
+    G.foes.forEach((f) => {
+      burnEndTurn(G, f, entityName(f));
+      smokeEndTurn(G, f, entityName(f));
+    });
+    if (checkBattleEnd(G)) {
+      if (G.over === 'win') sound.victory();
+      else sound.defeat();
+      this.emit();
+      return;
+    }
+    G.turn += 1;
+    Object.keys(G.fire).forEach((k) => {
+      G.fire[k] -= 1;
+      if (G.fire[k] <= 0) delete G.fire[k];
+    });
+    Object.keys(G.smoke).forEach((k) => {
+      G.smoke[k] -= 1;
+      if (G.smoke[k] <= 0) delete G.smoke[k];
+    });
+    this.clearUndo();
+    G.phase = 'player';
+    G.recycledThisTurn = false;
+    G.recycleArmed = false;
+    G.energizeArmed = false;
+    G.walkUsed = false;
+    G.en = Math.min(G.max, G.en + G.reg);
+    fillDeck(G.mv, 3);
+    fillDeck(G.at, 4);
+    G.log.push('Your turn. Energy replenished.');
+    tickStatuses(G, G.p, 'You');
+    if (checkBattleEnd(G) && G.over === 'lose') sound.defeat();
+    this.emit();
+  }
+}

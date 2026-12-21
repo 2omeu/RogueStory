@@ -1,0 +1,4999 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Rogue Story v31</title>
+  <meta name="claude:search" content="Protótipo jogável de um roguelike deckbuilder tático em português. Você explora o mapa de um vulcão, entra em cavernas e luta em uma grade 6x6 com dois baralhos, de movimento e de ataque, reagindo aos ataques dos inimigos. Visual escuro de fantasia. Parecido com Slay the Spire misturado com Final Fantasy Tactics.">
+  <style>
+:root {
+  color-scheme: dark;
+  --panel: #17211def;
+  --line: #52665a;
+  --text: #edf2e8;
+  --muted: #b6c3b4;
+  --accent: #d88b45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: #101713;
+  color: var(--text);
+  font: 15px/1.4 system-ui, sans-serif;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  width: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#shell {
+  width: min(100%, 1000px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#shell > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+#shell > header h1 {
+  font-size: 17px;
+  margin: 0;
+}
+
+#hint {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+#stage {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 130px);
+  min-height: 460px;
+  background: #2b231d;
+  border: 1px solid #6b523d;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: pointer;
+}
+
+#world {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#prompt {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 13px;
+  display: none;
+  white-space: nowrap;
+}
+
+#controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+
+.pad {
+  display: grid;
+  grid-template-columns: 42px 42px 42px;
+  grid-template-rows: 38px 38px 38px;
+  gap: 4px;
+  touch-action: none;
+}
+
+.pad button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #26362c;
+  color: #fff;
+  font-size: 19px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pad button:active {
+  background: #526d55;
+}
+
+.pad .up { grid-column: 2; }
+.pad .left { grid-column: 1; grid-row: 2; }
+.pad .down { grid-column: 2; grid-row: 2; }
+.pad .right { grid-column: 3; grid-row: 2; }
+
+#interact {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-width: 132px;
+  padding: 13px 16px;
+  border: 1px solid #b8793c;
+  border-radius: 9px;
+  background: #9d5d2c;
+  color: #fff;
+  font: 700 14px system-ui;
+  opacity: .45;
+}
+
+#interact.ready {
+  opacity: 1;
+}
+
+#status {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#status b {
+  color: var(--text);
+}
+
+/* Caverna / Mapa de nós */
+#zoneView {
+  display: none;
+  position: relative;
+  width: 100%;
+  min-height: 570px;
+  border: 1px solid #665b49;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, #594437 0%, #342d29 48%, #201f1d 100%);
+  padding: 18px;
+}
+
+#zoneTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  position: relative;
+  z-index: 2;
+}
+
+#zoneTop h2 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+#zoneTop p {
+  font-size: 12px;
+  color: #c9b8a3;
+  margin: 0;
+}
+
+#nodeMap {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  max-width: 820px;
+  margin: 12px auto 0;
+}
+
+#nodeLines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 2px solid #887b68;
+  background: #393733;
+  color: #d7cbb8;
+  font: 700 12px system-ui;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 1;
+  box-shadow: 0 3px 10px #0008;
+}
+
+.node small {
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.node.hidden {
+  visibility: hidden;
+}
+
+.node.available {
+  border-color: #d9a15e;
+  background: #51402f;
+  cursor: pointer;
+}
+
+.node.current {
+  border-color: #ffe0a0;
+  background: #a65e31;
+  color: #fff;
+  box-shadow: 0 0 0 5px #e99a4a33, 0 3px 10px #0008;
+}
+
+.node.visited {
+  border-color: #8d9a7a;
+  background: #39483b;
+}
+
+.node.exit {
+  border-style: dashed;
+  border-color: #d9b96f;
+}
+
+.node:disabled {
+  opacity: 1;
+}
+
+#nodeInfo {
+  position: relative;
+  z-index: 2;
+  max-width: 820px;
+  margin: 0 auto;
+  background: #171916dd;
+  border: 1px solid #665b49;
+  border-radius: 9px;
+  padding: 10px 13px;
+  min-height: 56px;
+  font-size: 13px;
+  color: #e5ddcf;
+}
+
+#nodeInfo strong {
+  color: #f0bd78;
+}
+
+#leaveZone {
+  border: 1px solid #8d7657;
+  background: #39342c;
+  color: #eee2cf;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font: 600 12px system-ui;
+  white-space: nowrap;
+}
+
+#essenceHud {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px auto 0;
+  max-width: 820px;
+  background: #171916dd;
+  border: 1px solid #665b49;
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.essenceCount {
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #29251f;
+}
+
+#craftButton,
+.essenceAction,
+.choiceButton {
+  border: 1px solid #a87945;
+  background: #493624;
+  color: #f6e6cf;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font: 600 12px system-ui;
+  cursor: pointer;
+}
+
+#craftButton:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+#craftPanel {
+  display: none;
+  max-width: 820px;
+  margin: 8px auto 0;
+  padding: 12px;
+  background: #171916ee;
+  border: 1px solid #8a6b47;
+  border-radius: 10px;
+}
+
+#craftPanel h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.craftPairs,
+.cardChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cardChoices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.choiceButton {
+  height: 100%;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.choiceButton b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.choiceButton small {
+  display: block;
+  color: #d1c0a7;
+  font-weight: 400;
+}
+
+@media (max-width: 560px) {
+  #zoneView { padding: 12px; min-height: 540px; }
+  #nodeMap { height: 410px; }
+  .node { width: 50px; height: 50px; font-size: 11px; }
+  .node small { font-size: 8px; }
+  #zoneTop h2 { font-size: 16px; }
+  .cardChoices,
+  .craftPairs { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 700px) {
+  #shell { padding: 14px; width: min(100%, 1180px); }
+  #stage { height: calc(100vh - 125px); min-height: 520px; }
+}
+
+</style>
+  <style>
+#battleOverlay {
+  --bg: #171312;
+  --fg: #f0e6dc;
+  --mut: #b09f92;
+  --card: #241d1a;
+  --line: #4d3b32;
+  --cell: #2c2421;
+  --cell2: #241d1a;
+  --acc: #6a9bff;
+  --dan: #ff6b57;
+  --ok: #4cc582;
+  --en: #f0b93c;
+  --mv: #6a9bff;
+  --atk: #ff6b57;
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.35 system-ui, -apple-system, sans-serif;
+  overflow-y: auto;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#battleApp {
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 12px;
+}
+
+#battleApp h1 {
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+
+#battleApp .row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+#battleApp .bar {
+  flex: 1;
+  height: 10px;
+  background: var(--cell2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+#battleApp .bar i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+#battleApp .pips {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+#battleApp .pip {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--en);
+}
+
+#battleApp .pip.on {
+  background: var(--en);
+}
+
+#battleApp .grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+  margin: 10px 0;
+  padding: 5px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #211815, #191210);
+  border: 1px solid #6a3d27;
+  box-shadow: inset 0 0 18px rgba(232, 106, 40, 0.14);
+}
+
+#battleApp .cell {
+  aspect-ratio: 1;
+  background:
+    radial-gradient(circle at 80% 85%, rgba(235, 110, 42, 0.08), transparent 55%),
+    var(--cell);
+  border: 1px solid rgba(255, 145, 80, 0.07);
+  border-radius: 6px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+#battleApp .cell.alt {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(235, 110, 42, 0.06), transparent 55%),
+    var(--cell2);
+}
+
+#battleApp .cell i {
+  position: absolute;
+  bottom: 1px;
+  right: 4px;
+  font: 700 11px system-ui;
+  font-style: normal;
+  z-index: 2;
+  text-shadow: 0 1px 2px #000c;
+}
+
+#battleApp .cell .st {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+
+/* Ícone SVG do Guerreiro (jogador) */
+.unit-svg {
+  width: 68%;
+  height: 68%;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55));
+}
+
+#battleApp .cell.obs {
+  background: radial-gradient(circle at 50% 45%, #4a3932, #2b211e);
+  border-color: rgba(215, 130, 80, 0.22);
+}
+
+
+#battleApp .cell.fire {
+  background: linear-gradient(#5a2a14, #8a3a12) !important;
+}
+
+#battleApp .cell.fire::after {
+  content: '🔥';
+  position: absolute;
+  left: 1px;
+  bottom: 0;
+  font-size: 12px;
+  opacity: .85;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#battleApp .opt.mv {
+  outline: 3px solid var(--mv);
+  outline-offset: -3px;
+}
+
+#battleApp .opt.at {
+  outline: 3px solid var(--atk);
+  outline-offset: -3px;
+}
+
+#battleApp .trajectory {
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--en) 85%, transparent);
+}
+
+#battleApp .impact {
+  background: color-mix(in srgb, var(--dan) 48%, var(--cell)) !important;
+}
+
+#battleApp .impact::before {
+  content: "✹";
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  font-size: 13px;
+  color: var(--dan);
+}
+
+#battleApp .preview {
+  outline: 3px dashed var(--ok);
+  outline-offset: -4px;
+}
+
+#battleApp .aim {
+  outline: 3px dashed var(--atk);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--atk) 25%, var(--cell));
+}
+
+#battleApp .f-p { background: var(--en) !important; }
+#battleApp .f-e { background: var(--dan) !important; }
+#battleApp .f-pe { background: #b4468f !important; }
+
+#battleApp .intent {
+  font-size: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin: 4px 0;
+}
+
+#battleApp .lab {
+  font-size: 12px;
+  color: var(--mut);
+  margin-top: 8px;
+}
+
+#battleApp .hand {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+#battleApp .handItem {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#battleApp .recycle {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--mut);
+  border-radius: 7px;
+  padding: 5px 2px;
+  font: 600 10px system-ui;
+}
+
+#battleApp .recycle:disabled {
+  opacity: .3;
+}
+
+#battleApp .card {
+  flex: 1;
+  min-width: 0;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 8px 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  position: relative;
+  cursor: pointer;
+}
+
+#battleApp .card.mv { border-color: var(--mv); }
+#battleApp .card.at { border-color: var(--atk); }
+#battleApp .card.walk {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 18%, var(--card));
+}
+
+#battleApp .card b {
+  display: block;
+  font-size: 13px;
+}
+
+#battleApp .card small {
+  color: var(--mut);
+  display: block;
+  font-size: 11px;
+}
+
+#battleApp .card .c {
+  position: absolute;
+  top: -9px;
+  left: -6px;
+  background: var(--en);
+  color: #111;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+#battleApp .card.sel {
+  transform: translateY(-4px);
+  box-shadow: 0 4px 10px #0005;
+}
+
+#battleApp .card.dis,
+#battleApp .card.used {
+  opacity: .35;
+}
+
+#battleApp .go {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--acc);
+  color: #fff;
+  font: 700 16px system-ui;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+#battleApp .go.sec {
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px;
+}
+
+#battleApp .go:disabled {
+  opacity: .4;
+}
+
+#battleApp .go.win {
+  background: #2f9e5a;
+  border-color: #8be8ac;
+  color: #fff;
+  animation: pulseWin 1.1s ease-in-out infinite;
+}
+
+#battleApp .go.lose {
+  background: #9a3b32;
+  border-color: #e08a80;
+  color: #fff;
+}
+
+@keyframes pulseWin {
+  50% { box-shadow: 0 0 0 7px rgba(139, 232, 172, .35); }
+}
+
+#battleApp .end {
+  font-weight: 700;
+  font-size: 18px;
+  text-align: center;
+  margin: 8px 0;
+}
+
+#battleApp .log {
+  font-size: 12px;
+  color: var(--mut);
+  margin-top: 10px;
+}
+
+#battleApp .log b {
+  color: var(--fg);
+}
+
+#battleApp .cell .fl {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  font: 800 18px system-ui;
+  pointer-events: none;
+  animation: rgFloat .9s ease-out forwards;
+  text-shadow: 0 1px 2px #0008;
+  z-index: 3;
+  white-space: nowrap;
+}
+
+#battleApp .fl.d { color: var(--dan); }
+#battleApp .fl.g { color: var(--ok); }
+#battleApp .fl.m { color: var(--mut); font-size: 13px; }
+
+@keyframes rgFloat {
+  0% { transform: translate(-50%, 6px); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(-50%, -22px); opacity: 0; }
+}
+
+#battleApp .ok { color: var(--ok); }
+#battleApp .bad { color: var(--dan); }
+
+/* === VFX Layer (efeitos visuais de ataque) === */
+#battleVfx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+}
+
+#battleApp .grid.shake {
+  animation: rgShake 0.28s cubic-bezier(.36, .07, .19, .97);
+}
+
+@keyframes rgShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  40% { transform: translate3d(4px, -2px, 0); }
+  60% { transform: translate3d(-3px, -1px, 0); }
+  80% { transform: translate3d(3px, 1px, 0); }
+}
+
+.vfx-node {
+  position: fixed;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transform-origin: center center;
+}
+
+/* Corte (slash) */
+.vfx-slash svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px #fff) drop-shadow(0 0 12px var(--vfx-c, #7cf0ff));
+  animation: rgSlash 0.34s ease-out forwards;
+}
+
+@keyframes rgSlash {
+  0% { opacity: 0; transform: scale(0.55) rotate(-18deg); }
+  25% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.22) rotate(10deg); }
+}
+
+/* Batida / Impacto */
+.vfx-impact {
+  border-radius: 50%;
+  border: 3px solid var(--vfx-c, #ffd166);
+  background: radial-gradient(circle, rgba(255, 255, 255, .85) 0%, rgba(255, 209, 102, .35) 45%, transparent 72%);
+  animation: rgImpact 0.36s ease-out forwards;
+}
+
+@keyframes rgImpact {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.25); }
+  60% { opacity: .9; transform: translate(-50%, -50%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+}
+
+/* Explosão / Erupção */
+.vfx-explosion {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff7d6 0%, #ffb347 30%, #ff4d2e 65%, transparent 78%);
+  box-shadow: 0 0 20px rgba(255, 90, 30, .75);
+  animation: rgExplosion 0.52s cubic-bezier(.16, .8, .3, 1) forwards;
+}
+
+.vfx-explosion::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 210, 120, .9);
+  animation: rgRing 0.52s ease-out forwards;
+}
+
+@keyframes rgExplosion {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.2); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.75); }
+}
+
+@keyframes rgRing {
+  0% { opacity: .95; transform: scale(0.4); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+
+/* Chama / Labareda */
+.vfx-fire {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  filter: drop-shadow(0 0 8px #ff6b2b);
+  animation: rgFireBurst 0.48s ease-out forwards;
+}
+
+@keyframes rgFireBurst {
+  0% { opacity: 0; transform: translate(-50%, -25%) scale(0.45); }
+  30% { opacity: 1; transform: translate(-50%, -55%) scale(1.25); }
+  100% { opacity: 0; transform: translate(-50%, -95%) scale(0.8); }
+}
+
+/* Escudo / Barreira */
+.vfx-shield {
+  border-radius: 50%;
+  border: 3px solid var(--vfx-c, #6a9bff);
+  box-shadow: 0 0 14px var(--vfx-c, #6a9bff), inset 0 0 10px var(--vfx-c, #6a9bff);
+  animation: rgShield 0.44s ease-out forwards;
+}
+
+@keyframes rgShield {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  35% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+}
+
+/* Projétil (flecha, jato de magma, pedra) */
+.vfx-proj {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 6px rgba(0, 0, 0, .55));
+}
+
+.vfx-proj.magma {
+  width: 26px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #ff5e2b 35%, #ffe066 100%);
+  box-shadow: 0 0 12px #ff6b2b;
+}
+
+.vfx-proj.arrow svg {
+  width: 34px;
+  height: 14px;
+  overflow: visible;
+}
+
+.vfx-proj.rock {
+  font-size: 20px;
+}
+
+/* Contador de turnos restantes no fogo */
+#battleApp .fireTurns {
+  position: absolute;
+  left: 14px;
+  bottom: 2px;
+  font: 700 10px system-ui;
+  color: #ffd08a;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Rastro de movimento (ghost trail) */
+.vfx-trail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(106, 155, 255, .65));
+  animation: rgTrail 0.42s ease-out forwards;
+}
+
+@keyframes rgTrail {
+  0% { opacity: 0.65; transform: translate(-50%, -50%) scale(0.95); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.65); }
+}
+
+/* === Fumaça (bloqueia visão e causa cegueira) === */
+#battleApp .cell.smoke {
+  background: radial-gradient(circle at 50% 50%, rgba(160, 168, 178, 0.58), rgba(78, 84, 92, 0.52)) !important;
+  box-shadow: inset 0 0 12px rgba(210, 218, 226, 0.35);
+}
+
+#battleApp .cell.smoke::before {
+  content: '💨';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 12px;
+  opacity: 0.78;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#battleApp .smokeTurns {
+  position: absolute;
+  right: 16px;
+  top: 2px;
+  font: 700 9px system-ui;
+  color: #e2e8f0;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Badge de armadura inata / bônus */
+#battleApp .armorBadge {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font: 700 9px system-ui;
+  color: #cfe0ff;
+  background: rgba(20, 28, 42, 0.78);
+  border: 1px solid rgba(130, 165, 220, 0.45);
+  border-radius: 5px;
+  padding: 0 3px;
+  line-height: 1.25;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* VFX de fumaça e cura */
+.vfx-smoke {
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(215, 220, 228, 0.85) 0%, rgba(130, 138, 148, 0.55) 55%, transparent 78%);
+  animation: rgSmoke 0.55s ease-out forwards;
+}
+
+@keyframes rgSmoke {
+  0% { opacity: 0.2; transform: translate(-50%, -50%) scale(0.4); }
+  35% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+}
+
+.vfx-heal {
+  border-radius: 50%;
+  border: 3px solid #4cc582;
+  background: radial-gradient(circle, rgba(124, 240, 166, 0.65) 0%, rgba(76, 197, 130, 0.25) 55%, transparent 75%);
+  animation: rgHeal 0.5s ease-out forwards;
+}
+
+@keyframes rgHeal {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+}
+
+/* Projétil em arco (ataques lob) */
+.vfx-proj.lob {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff 0%, var(--vfx-c, #ff8c42) 45%, #1a1210 100%);
+  box-shadow: 0 0 10px var(--vfx-c, #ff8c42), 0 0 4px rgba(255, 255, 255, 0.65);
+}
+
+/* Contador discreto de deck/descarte */
+#battleApp .deckMeta {
+  font: 600 10px system-ui;
+  color: var(--mut);
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
+  margin-top: 2px;
+}
+
+/* Onda sísmica (Tremor) */
+.vfx-quake {
+  border-radius: 50%;
+  border: 4px solid var(--vfx-c, #e6b86a);
+  background: radial-gradient(circle, transparent 48%, rgba(230, 184, 106, 0.28) 68%, transparent 82%);
+  box-shadow: 0 0 12px rgba(230, 184, 106, 0.45);
+  animation: rgQuake 0.56s cubic-bezier(.15, .75, .3, 1) forwards;
+}
+
+@keyframes rgQuake {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.18); }
+  55% { opacity: 0.8; transform: translate(-50%, -50%) scale(0.82); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12); }
+}
+
+/* === Energizar === */
+#battleApp .energize {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px;
+  border: 1px solid #b8892f;
+  border-radius: 10px;
+  background: #2a2214;
+  color: #f4d58a;
+  font: 700 13px system-ui;
+  cursor: pointer;
+}
+
+#battleApp .energize.on {
+  background: #b8892f;
+  color: #1c1408;
+  border-color: #ffe29a;
+  box-shadow: 0 0 12px rgba(255, 210, 100, .5);
+}
+
+#battleApp .energize:disabled {
+  opacity: .35;
+}
+
+#battleApp .card.energized {
+  border-color: #ffd166;
+  box-shadow: 0 0 10px rgba(255, 209, 102, .55);
+}
+
+/* Pulo / Jato: o boneco voa em arco até o destino */
+.vfx-jumper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, .5));
+}
+
+.vfx-jumper svg {
+  width: 100%;
+  height: 100%;
+}
+
+</style>
+</head>
+<body>
+  <main id="shell">
+    <header>
+      <h1>Rogue Story</h1>
+      <div id="hint">Toque ou clique para mover · E para interagir</div>
+    </header>
+
+    <div id="stage">
+      <canvas id="world" width="1200" height="750"></canvas>
+      <div id="prompt"></div>
+    </div>
+
+    <div id="zoneView">
+      <div id="zoneTop">
+        <div>
+          <h2>Interior da Caldeira</h2>
+          <p>Cavernas vulcânicas · Fogo e pedra</p>
+        </div>
+        <button id="leaveZone" type="button">Voltar ao mapa</button>
+      </div>
+      <div id="nodeMap">
+        <svg id="nodeLines" viewBox="0 0 1000 500" preserveAspectRatio="none"></svg>
+      </div>
+      <div id="nodeInfo">Você está na entrada da caverna. Os caminhos próximos estão revelados.</div>
+      <div id="essenceHud">
+        <span class="essenceCount">❤️ Vida: <b id="hpCount">20</b>/20</span>
+        <b>Essências</b>
+        <span class="essenceCount">🔥 Fogo: <b id="fireCount">0</b></span>
+        <span class="essenceCount">🪨 Terra: <b id="earthCount">0</b></span>
+        <button id="craftButton" type="button" disabled>Combinar essências</button>
+        <button class="essenceAction" id="deckButton" type="button">Ver baralho</button>
+      </div>
+      <div id="craftPanel"></div>
+    </div>
+
+    <div id="battleOverlay" aria-live="polite">
+      <div id="battleApp"></div>
+    </div>
+
+    <div id="controls">
+      <button id="interact" type="button">Interagir</button>
+    </div>
+
+    <div id="status">
+      <span>Local: <b id="location">Povoado da encosta</b></span>
+      <span>Objetivo: <b>Explorar a entrada do vulcão</b></span>
+    </div>
+  </main>
+
+  <script>
+window.RG = window.RG || {};
+
+RG.data = (() => {
+  const GRID_SIZE = 6;
+  const FIRE_DMG = 2;
+  const PLAYER_MAX_HP = 20;
+  const AMBUSH_CHANCE = 0.35;
+
+  // Energia: o jogador começa com metade do máximo e regenera por turno.
+  // Inimigos regeneram pouco (1/turno) para que mover, atacar e esquivar custe escolhas.
+  const PLAYER_ENERGY = { start: 6, max: 12, regen: 3 };
+  const ENEMY_ENERGY = { start: 2, max: 4, regen: 1 };
+
+  const MOVES = {
+    andar: { n: 'Andar', r: 1, c: 0, v: 0, fixed: true, king: true },
+    correr: { n: 'Correr', r: 2, c: 2, v: 3, block: 1 },
+    pular: { n: 'Pular', r: 3, c: 3, v: 4, block: 1, jump: true, air: true },
+    defender: { n: 'Defender', c: 2, block: 2, kind: 'barrier' },
+    jato: { n: 'Jato', r: 4, c: 3, v: 6, block: 1, jump: true, air: true },
+    rio_lava: { n: 'Rio de lava', r: 3, c: 2, v: 2, block: 1, trail: 1 },
+    muralha: { n: 'Muralha', r: 2, c: 2, kind: 'barrier', rock: 1, rockHp: 5 },
+    contra_ataque: { n: 'Contra-ataque', c: 2, block: 3, counter: true, kind: 'barrier' }
+  };
+
+  const ATKS = {
+    soco: { n: 'Soco', r: 1, a: 0, d: 1, c: 2, v: 3 },
+    empurrao: { n: 'Empurrão', r: 1, a: 0, d: 1, c: 2, v: 3, push: 1 },
+    arremessar_pedra: { n: 'Arremessar pedra', r: 2, a: 0, d: 1, c: 2, v: 3, lob: true },
+    labareda: { n: 'Labareda', r: 3, a: 0, d: 2, c: 2, v: 5, line: true, shape: 'T' },
+    explosao: { n: 'Explosão', r: 3, a: 1, d: 3, c: 4, v: 2, lob: true },
+    rocha: { n: 'Rocha', r: 3, a: 0, d: 4, c: 3, v: 2, lob: true },
+    tremor: { n: 'Tremor', r: 1, a: 1, self: 1, d: 2, c: 3, v: 2, st: { atordoado: 1 } },
+    jato_magma: { n: 'Jato de magma', r: 4, a: 0, d: 3, c: 3, v: 4, line: true, fire: 1 },
+    erupcao: { n: 'Erupção', r: 3, a: 1, d: 4, c: 5, v: 2, fire: 1, lob: true },
+    corte: { n: 'Corte', r: 1, a: 0, d: 3, c: 2, v: 5 },
+    estilhacos: { n: 'Estilhaços', r: 2, a: 0, d: 1, c: 2, v: 5, line: true, shape: 'cone', st: { sangrando: 2 } }
+  };
+
+  const DEFAULT_DECK = {
+    mv: { correr: 2, pular: 2, defender: 2 },
+    at: { soco: 3, empurrao: 2, arremessar_pedra: 2 }
+  };
+
+  const BASIC_CARDS = {
+    correr: { name: MOVES.correr.n, type: 'mv' },
+    pular: { name: MOVES.pular.n, type: 'mv' },
+    defender: { name: MOVES.defender.n, type: 'mv' },
+    soco: { name: ATKS.soco.n, type: 'at' },
+    empurrao: { name: ATKS.empurrao.n, type: 'at' },
+    arremessar_pedra: { name: ATKS.arremessar_pedra.n, type: 'at' }
+  };
+
+  const RECIPES = {
+    ff: [
+      { id: 'labareda', name: ATKS.labareda.n, type: 'at', desc: 'Ataque rápido em linha (alc. 3): abre em T e atinge 3 casas no final.' },
+      { id: 'explosao', name: ATKS.explosao.n, type: 'at', desc: 'Dano em área, alto custo e execução lenta.' },
+      { id: 'jato', name: MOVES.jato.n, type: 'mv', desc: 'Movimento rápido que percorre uma grande distância.' }
+    ],
+    ee: [
+      { id: 'rocha', name: ATKS.rocha.n, type: 'at', desc: 'Arremessa uma pedra: alto dano à distância, mas é lenta.' },
+      { id: 'tremor', name: ATKS.tremor.n, type: 'at', desc: 'Atinge em cruz ao redor de um quadrado, inclusive o seu, e atordoa; alto custo e lenta.' },
+      { id: 'muralha', name: MOVES.muralha.n, type: 'mv', desc: 'Ergue uma pedra de 5 de vida (alc. 2). Em reação, cria a pedra diante de você, na direção do golpe, e lança para longe o inimigo colado.' }
+    ],
+    fe: [
+      { id: 'jato_magma', name: ATKS.jato_magma.n, type: 'at', desc: 'Ataque em linha reta que deixa o trajeto em chamas.' },
+      { id: 'erupcao', name: ATKS.erupcao.n, type: 'at', desc: 'Explosão de alto dano em área, lenta e cara; deixa o terreno em chamas.' },
+      { id: 'rio_lava', name: MOVES.rio_lava.n, type: 'mv', desc: 'Movimento lento que deixa o rastro em chamas.' }
+    ],
+    ef: [
+      { id: 'corte', name: ATKS.corte.n, type: 'at', desc: 'Ataque próximo, rápido e de dano alto.' },
+      { id: 'estilhacos', name: ATKS.estilhacos.n, type: 'at', desc: 'Funil à frente (1 casa e depois 3): atinge todos, causa 2 de sangramento e é bloqueado por obstáculos.' },
+      { id: 'contra_ataque', name: MOVES.contra_ataque.n, type: 'mv', desc: 'Defesa de reação que devolve dano ao atacante.' }
+    ]
+  };
+
+  const CARD_INFO = {};
+  Object.values(RECIPES).flat().forEach((c) => {
+    CARD_INFO[c.id] = c;
+  });
+
+  // Inimigos e baralhos são definidos em js/data/enemies.js (templates + biomas).
+  const OBS = {
+    pedra: { n: 'Basalto', e: '🪨', hp: 6 },
+    estalagmite: { n: 'Estalagmite', e: '⛰️', hp: 4 }
+  };
+
+  const ST = {
+    lento: { i: '🐌' },
+    atordoado: { i: '💫' },
+    sangrando: { i: '🩸' },
+    envenenado: { i: '☠️' },
+    cego: { i: '🙈' },
+    fraco: { i: '🥀' }
+  };
+
+  function cardLabel(id) {
+    return (BASIC_CARDS[id] || CARD_INFO[id]).name;
+  }
+
+  return {
+    GRID_SIZE,
+    FIRE_DMG,
+    PLAYER_MAX_HP,
+    AMBUSH_CHANCE,
+    PLAYER_ENERGY,
+    ENEMY_ENERGY,
+    MOVES,
+    ATKS,
+    DEFAULT_DECK,
+    BASIC_CARDS,
+    RECIPES,
+    CARD_INFO,
+    OBS,
+    ST,
+    cardLabel
+  };
+})();
+
+</script>
+  <script>
+window.RG = window.RG || {};
+
+RG.enemies = (() => {
+  // === Sprites SVG regionais (Bioma: Caldeira - basalto, obsidiana, brasas) ===
+  const svgWrap = (label, inner) =>
+    '<svg class="unit-svg" viewBox="0 0 64 64" aria-label="' + label + '">' + inner + '</svg>';
+
+  const CALDEIRA_SVGS = {
+    guardiao: svgWrap('Guardião de Basalto',
+      '<rect x="16" y="20" width="32" height="32" rx="6" fill="#4a403d" stroke="#181210" stroke-width="3"/>'
+      + '<path d="M22 20 Q32 8 42 20 Z" fill="#635550" stroke="#181210" stroke-width="3"/>'
+      + '<rect x="26" y="23" width="12" height="4" rx="2" fill="#ff7a2b"/>'
+      + '<path d="M10 24 L26 24 L26 48 Q18 56 10 48 Z" fill="#3a322f" stroke="#d97b38" stroke-width="2.5"/>'
+      + '<line x1="18" y1="28" x2="18" y2="46" stroke="#ff914d" stroke-width="2.5"/>'
+      + '<line x1="49" y1="14" x2="49" y2="48" stroke="#9aa0a6" stroke-width="4" stroke-linecap="round"/>'
+    ),
+    ladino: svgWrap('Ladino das Cinzas',
+      '<path d="M18 52 L22 28 Q32 22 42 28 L46 52 Z" fill="#2d292a" stroke="#121010" stroke-width="3"/>'
+      + '<path d="M20 28 Q32 10 44 28 Q32 22 20 28 Z" fill="#3f393b" stroke="#121010" stroke-width="2.5"/>'
+      + '<circle cx="28" cy="24" r="2.2" fill="#70e07b"/>'
+      + '<circle cx="36" cy="24" r="2.2" fill="#70e07b"/>'
+      + '<path d="M15 36 L4 22 L10 38 Z" fill="#9de89a" stroke="#1f3b22" stroke-width="2"/>'
+      + '<path d="M49 36 L60 22 L54 38 Z" fill="#9de89a" stroke="#1f3b22" stroke-width="2"/>'
+    ),
+    bomba: svgWrap('Morteiro de Basalto',
+      '<circle cx="32" cy="36" r="18" fill="#3d3533" stroke="#171210" stroke-width="3"/>'
+      + '<path d="M24 20 L40 20 L37 13 L27 13 Z" fill="#5e514d" stroke="#171210" stroke-width="2.5"/>'
+      + '<path d="M32 13 Q38 6 44 9" fill="none" stroke="#c9a87c" stroke-width="2.5" stroke-linecap="round"/>'
+      + '<circle cx="45" cy="9" r="3.5" fill="#ff7a2b"/>'
+      + '<circle cx="26" cy="36" r="3" fill="#ff9f43"/>'
+      + '<circle cx="38" cy="36" r="3" fill="#ff9f43"/>'
+      + '<path d="M24 44 Q32 48 40 44" fill="none" stroke="#ff5e2b" stroke-width="2.5" stroke-linecap="round"/>'
+    ),
+    arqueiro: svgWrap('Atirador de Obsidiana',
+      '<path d="M20 52 L23 28 Q32 23 41 28 L44 52 Z" fill="#332c36" stroke="#141016" stroke-width="3"/>'
+      + '<circle cx="32" cy="21" r="9" fill="#4b3f4f" stroke="#141016" stroke-width="3"/>'
+      + '<rect x="27" y="19" width="10" height="3.5" rx="1.5" fill="#c792ea"/>'
+      + '<path d="M46 12 Q57 32 46 52" fill="none" stroke="#8a6b52" stroke-width="3.5" stroke-linecap="round"/>'
+      + '<line x1="46" y1="12" x2="46" y2="52" stroke="#d8d2cb" stroke-width="1.5"/>'
+      + '<line x1="36" y1="32" x2="56" y2="32" stroke="#1e1b22" stroke-width="2.5"/>'
+      + '<polygon points="55,28 62,32 55,36" fill="#ff8c42"/>'
+    ),
+    curandeiro: svgWrap('Xamã da Rocha',
+      '<path d="M18 54 L23 28 Q32 22 41 28 L46 54 Z" fill="#4b4737" stroke="#181611" stroke-width="3"/>'
+      + '<circle cx="32" cy="21" r="9" fill="#6b624d" stroke="#181611" stroke-width="3"/>'
+      + '<path d="M23 18 L18 8 L28 14 Z" fill="#b8a57a" stroke="#181611" stroke-width="2"/>'
+      + '<path d="M41 18 L46 8 L36 14 Z" fill="#b8a57a" stroke="#181611" stroke-width="2"/>'
+      + '<circle cx="29" cy="21" r="2" fill="#7cf0a6"/>'
+      + '<circle cx="35" cy="21" r="2" fill="#7cf0a6"/>'
+      + '<line x1="50" y1="14" x2="50" y2="54" stroke="#8a6c4c" stroke-width="3.5"/>'
+      + '<circle cx="50" cy="13" r="5" fill="#4cc582" stroke="#e9ffe8" stroke-width="2"/>'
+    ),
+    invocador: svgWrap('Evocador da Caldeira',
+      '<path d="M17 54 L23 26 Q32 19 41 26 L47 54 Z" fill="#3a2328" stroke="#140c0e" stroke-width="3"/>'
+      + '<path d="M22 25 L32 8 L42 25 Z" fill="#59333a" stroke="#140c0e" stroke-width="3"/>'
+      + '<circle cx="28" cy="22" r="2.2" fill="#ff9f43"/>'
+      + '<circle cx="36" cy="22" r="2.2" fill="#ff9f43"/>'
+      + '<circle cx="14" cy="22" r="5" fill="#ff6b2b" stroke="#ffd166" stroke-width="2"/>'
+      + '<rect x="46" y="18" width="9" height="9" rx="2" fill="#7d6e63" stroke="#140c0e" stroke-width="2"/>'
+    ),
+    bruto: svgWrap('Colosso de Magma',
+      '<path d="M10 54 L14 22 Q32 10 50 22 L54 54 Z" fill="#4b3e3a" stroke="#16100e" stroke-width="3.5"/>'
+      + '<path d="M20 28 L32 24 L44 28" fill="none" stroke="#ff6b2b" stroke-width="3"/>'
+      + '<path d="M22 40 L32 44 L42 40" fill="none" stroke="#ff8c42" stroke-width="2.5"/>'
+      + '<circle cx="25" cy="21" r="3" fill="#ffd166"/>'
+      + '<circle cx="39" cy="21" r="3" fill="#ffd166"/>'
+      + '<rect x="6" y="34" width="12" height="16" rx="4" fill="#685852" stroke="#16100e" stroke-width="2.5"/>'
+      + '<rect x="46" y="34" width="12" height="16" rx="4" fill="#685852" stroke="#16100e" stroke-width="2.5"/>'
+    ),
+    amaldicoador: svgWrap('Bruxo das Fendas',
+      '<path d="M19 54 L23 26 Q32 21 41 26 L45 54 Z" fill="#2c2433" stroke="#110d14" stroke-width="3"/>'
+      + '<path d="M20 26 Q32 8 44 26 Z" fill="#41344d" stroke="#110d14" stroke-width="3"/>'
+      + '<circle cx="28" cy="22" r="2.2" fill="#e066ff"/>'
+      + '<circle cx="36" cy="22" r="2.2" fill="#e066ff"/>'
+      + '<path d="M48 16 L54 24 L48 32 L42 24 Z" fill="#ff7a2b" stroke="#ffd166" stroke-width="2"/>'
+      + '<line x1="48" y1="32" x2="48" y2="54" stroke="#5e5266" stroke-width="3"/>'
+    ),
+    elem_terra: svgWrap('Elemental de Terra',
+      '<path d="M16 50 L18 24 L32 14 L46 24 L48 50 Z" fill="#756455" stroke="#1c1612" stroke-width="3"/>'
+      + '<rect x="24" y="26" width="5" height="4" fill="#f0bd78"/>'
+      + '<rect x="35" y="26" width="5" height="4" fill="#f0bd78"/>'
+      + '<path d="M22 38 L42 38" stroke="#3a2f26" stroke-width="3"/>'
+    ),
+    elem_fogo: svgWrap('Elemental de Fogo',
+      '<path d="M32 8 Q48 24 44 42 Q40 54 32 54 Q24 54 20 42 Q16 24 32 8 Z" fill="#ff6b2b" stroke="#4a1808" stroke-width="3"/>'
+      + '<path d="M32 20 Q40 30 37 44 Q32 48 27 44 Q24 30 32 20 Z" fill="#ffd166"/>'
+      + '<circle cx="28" cy="34" r="2.2" fill="#3a1206"/>'
+      + '<circle cx="36" cy="34" r="2.2" fill="#3a1206"/>'
+    )
+  };
+
+  // === Templates base (reutilizáveis em futuras zonas/biomas) ===
+  const ENEMY_TEMPLATES = {
+    guardiao: {
+      n: 'Guardião', e: '🛡️', hp: 6, m: 1, armor: 0, want: 1,
+      desc: 'Linha de frente equilibrada com escudo e controle.'
+    },
+    ladino: {
+      n: 'Ladino', e: '🗡️', hp: 4, m: 1, armor: 0, want: 1,
+      desc: 'Rápido, usa veneno e bomba de fumaça para cegar e fugir.'
+    },
+    bombardeiro: {
+      n: 'Bombardeiro', e: '💣', hp: 5, m: 1, armor: 0, want: 2,
+      desc: 'Ataques em área por cima de obstáculos, mais lento.'
+    },
+    arqueiro: {
+      n: 'Arqueiro', e: '🏹', hp: 4, m: 1, armor: 0, want: 3,
+      desc: 'Rápido e preciso em linha reta.'
+    },
+    curandeiro: {
+      n: 'Curandeiro', e: '🌿', hp: 4, m: 1, armor: 0, want: 3,
+      desc: 'Cura aliados feridos e reforça defesas.'
+    },
+    invocador: {
+      n: 'Invocador', e: '🔮', hp: 4, m: 1, armor: 0, want: 3,
+      desc: 'Invoca até 2 elementais; eles caem se o invocador cair.'
+    },
+    bruto: {
+      n: 'Bruto', e: '🪨', hp: 6, m: 1, armor: 1, want: 1,
+      desc: 'Defesa inata (-1 por golpe) e ataques pesados e lentos.'
+    },
+    amaldicoador: {
+      n: 'Amaldiçoador', e: '☠️', hp: 4, m: 1, armor: 0, want: 3,
+      desc: 'Aplica estados negativos e altera o terreno.'
+    },
+    elem_terra: {
+      n: 'Elemental de Terra', e: '🧱', hp: 4, m: 1, armor: 1, want: 1, isMinion: true
+    },
+    elem_fogo: {
+      n: 'Elemental de Fogo', e: '🔥', hp: 3, m: 1, armor: 0, want: 1, isMinion: true
+    }
+  };
+
+  // === Variações regionais por bioma ===
+  // Na Caldeira: equilíbrio entre TERRA (basalto, obsidiana, tremor, fumaça de cinzas) e FOGO (magma, brasa).
+  const BIOMES = {
+    caldeira: {
+      name: 'Caldeira',
+      enemies: {
+        guardiao: {
+          n: 'Guardião de Basalto', e: '🛡️', svg: CALDEIRA_SVGS.guardiao, hp: 6, m: 1, armor: 0,
+          cards: [
+            { id: 'golpe_basalto', n: 'Golpe de basalto', type: 'attack', r: 1, a: 0, d: 3, v: 3, c: 1 },
+            { id: 'estocada', n: 'Estocada de pedra', type: 'attack', r: 2, a: 0, d: 2, v: 3, c: 1 },
+            { id: 'esmagar', n: 'Esmagar', type: 'attack', r: 1, a: 0, d: 4, v: 2, c: 2 },
+            { id: 'golpe_sismico', n: 'Golpe sísmico', type: 'attack', r: 1, a: 0, d: 2, v: 3, c: 1, st: { lento: 2 } },
+            { id: 'aparar', n: 'Aparar', type: 'guard', v: 3, block: 1, c: 1 },
+            { id: 'escudada', n: 'Escudada de pedra', type: 'guard', v: 3, block: 2, c: 2 },
+            { id: 'passo-lateral', n: 'Passo lateral', type: 'dodge', block: 1, v: 4, m: 1, c: 2 }
+          ]
+        },
+        ladino: {
+          n: 'Ladino das Cinzas', e: '🗡️', svg: CALDEIRA_SVGS.ladino, hp: 4, m: 1, armor: 0,
+          cards: [
+            { id: 'punhalada', n: 'Punhalada', type: 'attack', r: 1, a: 0, d: 2, v: 5, c: 1 },
+            { id: 'golpe-rapido', n: 'Lâmina tóxica', type: 'attack', r: 1, a: 0, d: 1, v: 5, c: 1, st: { envenenado: 2 } },
+            { id: 'investida', n: 'Investida', type: 'attack', r: 2, a: 0, d: 2, v: 4, c: 1 },
+            { id: 'bomba-fumaca-atk', n: 'Bomba de fumaça', type: 'attack', r: 3, a: 1, d: 0, v: 4, c: 1, lob: true, smoke: 1, st: { cego: 1 } },
+            { id: 'bomba-fumaca-evasiva', n: 'Bomba de fumaça', type: 'dodge', block: 1, v: 5, m: 2, c: 1, smoke: 1 },
+            { id: 'esquiva-agil', n: 'Esquiva ágil', type: 'dodge', block: 1, v: 5, m: 2, c: 1 },
+            { id: 'desvio', n: 'Desvio', type: 'guard', v: 4, block: 1, c: 1 }
+          ]
+        },
+        bombardeiro: {
+          n: 'Morteiro de Basalto', e: '💣', svg: CALDEIRA_SVGS.bomba, hp: 5, m: 1, armor: 0,
+          cards: [
+            { id: 'bomba-pedra', n: 'Bomba de pedra', type: 'attack', r: 3, a: 1, d: 3, v: 3, c: 1, lob: true },
+            { id: 'carga-magma', n: 'Carga de magma', type: 'attack', r: 2, a: 1, d: 3, v: 2, c: 2, lob: true, fire: 1 },
+            { id: 'estilhaco-rocha', n: 'Estilhaço de rocha', type: 'attack', r: 3, a: 0, d: 3, v: 3, c: 1 },
+            { id: 'gas', n: 'Gás sulfuroso', type: 'attack', r: 3, a: 1, d: 1, v: 3, c: 2, st: { envenenado: 2 }, lob: true },
+            { id: 'rolamento', n: 'Rolamento', type: 'dodge', block: 1, v: 3, m: 2, c: 1 },
+            { id: 'proteger', n: 'Proteger', type: 'guard', v: 3, block: 1, c: 1 },
+            { id: 'fumaca', n: 'Fumaça', type: 'dodge', block: 1, v: 4, m: 2, c: 2, smoke: 1 }
+          ]
+        },
+        arqueiro: {
+          n: 'Atirador de Obsidiana', e: '🏹', svg: CALDEIRA_SVGS.arqueiro, hp: 4, m: 1, armor: 0,
+          cards: [
+            { id: 'flecha', n: 'Flecha de obsidiana', type: 'attack', r: 4, a: 0, d: 3, v: 4, c: 1, line: true },
+            { id: 'tiro-carregado', n: 'Tiro carregado', type: 'attack', r: 4, a: 0, d: 4, v: 4, c: 2, line: true },
+            { id: 'disparo-movel', n: 'Disparo móvel', type: 'attack', r: 3, a: 0, d: 3, v: 4, c: 1, line: true },
+            { id: 'salva', n: 'Chuva de pedras', type: 'attack', r: 3, a: 1, d: 2, v: 4, c: 2, lob: true },
+            { id: 'farpada', n: 'Flecha farpada', type: 'attack', r: 4, a: 0, d: 2, v: 4, c: 1, line: true, st: { lento: 2 } },
+            { id: 'recuo', n: 'Recuo', type: 'dodge', block: 1, v: 4, m: 2, c: 1 },
+            { id: 'cobertura', n: 'Cobertura', type: 'guard', v: 4, block: 1, c: 1 }
+          ]
+        },
+        curandeiro: {
+          n: 'Xamã da Rocha', e: '🌿', svg: CALDEIRA_SVGS.curandeiro, hp: 4, m: 1, armor: 0,
+          cards: [
+            { id: 'cura-telurica', n: 'Cura telúrica', type: 'heal', r: 3, heal: 3, v: 4, c: 1 },
+            { id: 'pele-pedra', n: 'Pele de pedra', type: 'buff', r: 3, buffArmor: 1, v: 4, c: 1 },
+            { id: 'lanca-cascalho', n: 'Lança de cascalho', type: 'attack', r: 2, a: 0, d: 2, v: 3, c: 1 },
+            { id: 'recuo-xama', n: 'Recuo', type: 'dodge', block: 1, v: 4, m: 2, c: 1 },
+            { id: 'abrigo-pedra', n: 'Abrigo de pedra', type: 'guard', v: 3, block: 2, c: 1 }
+          ]
+        },
+        invocador: {
+          n: 'Evocador da Caldeira', e: '🔮', svg: CALDEIRA_SVGS.invocador, hp: 4, m: 1, armor: 0, minDepth: 3,
+          cards: [
+            { id: 'evocar-terra', n: 'Evocar elemental de terra', type: 'summon', summon: 'elem_terra', v: 3, c: 2 },
+            { id: 'evocar-fogo', n: 'Evocar elemental de fogo', type: 'summon', summon: 'elem_fogo', v: 3, c: 2 },
+            { id: 'pedrada', n: 'Pedrada', type: 'attack', r: 3, a: 0, d: 2, v: 3, c: 1, lob: true },
+            { id: 'recuo-inv', n: 'Recuo', type: 'dodge', block: 1, v: 4, m: 2, c: 1 },
+            { id: 'barreira-cinzas', n: 'Barreira de cinzas', type: 'guard', v: 3, block: 1, c: 1 }
+          ]
+        },
+        bruto: {
+          n: 'Colosso de Magma', e: '🪨', svg: CALDEIRA_SVGS.bruto, hp: 6, m: 1, armor: 1, minDepth: 3,
+          cards: [
+            { id: 'pancada-rocha', n: 'Pancada de rocha', type: 'attack', r: 1, a: 0, d: 4, v: 2, c: 2 },
+            { id: 'tremor-sismico', n: 'Tremor sísmico', type: 'attack', r: 1, a: 1, d: 2, v: 2, c: 2, st: { atordoado: 1 } },
+            { id: 'arremesso-pedra', n: 'Arremesso de pedra', type: 'attack', r: 2, a: 0, d: 3, v: 2, c: 1, lob: true },
+            { id: 'fortificar', n: 'Fortificar', type: 'guard', v: 3, block: 2, c: 1 }
+          ]
+        },
+        amaldicoador: {
+          n: 'Bruxo das Fendas', e: '☠️', svg: CALDEIRA_SVGS.amaldicoador, hp: 4, m: 1, armor: 0,
+          cards: [
+            { id: 'maldicao-fraco', n: 'Maldição de fraqueza', type: 'attack', r: 3, a: 0, d: 1, v: 3, c: 1, lob: true, st: { fraco: 2 } },
+            { id: 'nuvem-cinzas', n: 'Nuvem de cinzas', type: 'attack', r: 3, a: 1, d: 0, v: 3, c: 1, lob: true, smoke: 1, st: { cego: 1 } },
+            { id: 'fenda-fogo', n: 'Fenda de fogo', type: 'attack', r: 3, a: 1, d: 1, v: 3, c: 2, lob: true, fire: 1 },
+            { id: 'po-basalto', n: 'Pó de basalto', type: 'attack', r: 3, a: 0, d: 1, v: 3, c: 1, lob: true, st: { lento: 2 } },
+            { id: 'recuo-bruxo', n: 'Recuo', type: 'dodge', block: 1, v: 4, m: 2, c: 1 }
+          ]
+        },
+        elem_terra: {
+          n: 'Elemental de Terra', e: '🧱', svg: CALDEIRA_SVGS.elem_terra, hp: 4, m: 1, armor: 1, isMinion: true,
+          cards: [
+            { id: 'soco-terra', n: 'Soco de rocha', type: 'attack', r: 1, a: 0, d: 2, v: 3, c: 1 },
+            { id: 'endurecer', n: 'Endurecer', type: 'guard', v: 3, block: 1, c: 1 }
+          ]
+        },
+        elem_fogo: {
+          n: 'Elemental de Fogo', e: '🔥', svg: CALDEIRA_SVGS.elem_fogo, hp: 3, m: 1, armor: 0, isMinion: true,
+          cards: [
+            { id: 'toque-brasa', n: 'Toque de brasa', type: 'attack', r: 1, a: 0, d: 2, v: 4, c: 1, fire: 1 },
+            { id: 'centelha', n: 'Centelha', type: 'dodge', block: 1, v: 4, m: 1, c: 1 }
+          ]
+        }
+      }
+    }
+  };
+
+  function getEnemyDef(key, biome = 'caldeira') {
+    const base = ENEMY_TEMPLATES[key];
+    const b = BIOMES[biome] || BIOMES.caldeira;
+    const regional = b.enemies[key];
+    if (!base && !regional) return null;
+    return { ...(base || {}), ...(regional || {}) };
+  }
+
+  function buildFoesMap(biome = 'caldeira') {
+    const b = BIOMES[biome] || BIOMES.caldeira;
+    const out = {};
+    Object.keys(b.enemies).forEach((k) => {
+      out[k] = getEnemyDef(k, biome);
+    });
+    return out;
+  }
+
+  function buildEnemyCardsMap(biome = 'caldeira') {
+    const b = BIOMES[biome] || BIOMES.caldeira;
+    const out = {};
+    Object.keys(b.enemies).forEach((k) => {
+      out[k] = (b.enemies[k].cards || []).map((c) => ({ ...c }));
+    });
+    return out;
+  }
+
+  // Inimigos sorteáveis na profundidade dada. `minDepth` esconde os blindados (armadura 1 zera os
+  // golpes de dano 1 do baralho inicial) até o jogador ter tido chance de conquistar cartas melhores.
+  function getSpawnPool(biome = 'caldeira', depth = Infinity) {
+    const b = BIOMES[biome] || BIOMES.caldeira;
+    return Object.keys(b.enemies).filter((k) => {
+      const def = getEnemyDef(k, biome);
+      return !def.isMinion && (def.minDepth || 0) <= depth;
+    });
+  }
+
+  return {
+    ENEMY_TEMPLATES,
+    BIOMES,
+    getEnemyDef,
+    buildFoesMap,
+    buildEnemyCardsMap,
+    getSpawnPool
+  };
+})();
+
+</script>
+  <script>
+window.RG = window.RG || {};
+
+RG.world = (() => {
+  // === Dimensões do mapa grande (expandível por regiões) ===
+  const WORLD_W = 3200;
+  const WORLD_H = 2400;
+  const TERRAIN_SCALE = 0.5; // pré-render 1600x1200 para 60fps no celular
+  const FOG_SCALE = 0.1;     // névoa 320x240 com corte suave radial
+  const FOG_RADIUS = 270;
+  const CAM_ZOOM = 0.56;
+
+  let canvas, ctx, W, H;
+  let terrainCanvas, terrainCtx;
+  let fogCanvas, fogCtx;
+  let onEnterVulcao = () => {};
+  let isActive = () => false;
+
+  const cam = { x: 0, y: 0 };
+  const player = { x: 860, y: 1580, r: 14, speed: 230, face: { x: 1, y: -0.2 } };
+  const keys = {};
+  let touch = { x: 0, y: 0 };
+  let near = null;
+  let worldTime = 0;
+  let moveTarget = null;
+  let stuckTime = 0;
+  const smokePuffs = Array.from({ length: 14 }, (_, i) => ({
+    age: (i / 14) * 5.2,
+    life: 5.2 + seeded(i * 19) * 1.4,
+    ox: (seeded(i * 7 + 2) - 0.5) * 140,
+    drift: 18 + seeded(i * 11) * 16,
+    sz: 24 + seeded(i * 13) * 26
+  }));
+
+  // === Definição modular de marcos, fronteiras e trilhas ===
+  // Para expandir o mapa no futuro, basta adicionar entradas aqui.
+  const WALL_X = 2660;
+  const NORTH_LIMIT_Y = 290;
+  const WEST_LIMIT_X = 150;
+
+  const riverY = (x) => 1950 + Math.sin(x * 0.0022) * 58 + Math.cos(x * 0.005) * 20;
+  const northY = (x) => NORTH_LIMIT_Y + Math.sin(x * 0.004) * 42 + Math.cos(x * 0.009) * 24;
+
+  const POIS = {
+    povoado: {
+      id: 'povoado', label: 'Povoado do Oásis', x: 860, y: 1580, r: 105,
+      prompt: 'Povoado do Oásis · ponto de partida', interactable: false
+    },
+    vulcao: {
+      id: 'vulcao', label: 'Entrada da Caldeira', x: 1550, y: 1125, r: 78,
+      prompt: 'E · Entrar na Caldeira', interactable: true
+    },
+    portao: {
+      id: 'portao', label: 'Portão da Muralha', x: WALL_X - 42, y: 1210, r: 85,
+      prompt: 'Portão trancado · exige chave', interactable: true
+    },
+    cais: {
+      id: 'cais', label: 'Margem do Rio Largo', x: 1320, y: riverY(1320) - 36, r: 85,
+      prompt: 'Rio Largo · travessia bloqueada', interactable: false
+    }
+  };
+
+  const CRATER = { x: 1550, y: 970, rx: 145, ry: 68 };
+
+  // Trilhas conectando os pontos (fácil adicionar novas rotas ao expandir)
+  const ROADS = [
+    // Trilha principal: Povoado → subida da montanha → Entrada da Caldeira
+    [
+      { x: 860, y: 1580 }, { x: 1020, y: 1520 }, { x: 1160, y: 1445 },
+      { x: 1280, y: 1390 }, { x: 1380, y: 1300 }, { x: 1445, y: 1225 },
+      { x: 1510, y: 1165 }, { x: 1550, y: 1125 }
+    ],
+    // Estrada leste pelo deserto até o Portão Trancado
+    [
+      { x: 1280, y: 1390 }, { x: 1540, y: 1455 }, { x: 1840, y: 1420 },
+      { x: 2140, y: 1330 }, { x: 2420, y: 1245 }, { x: WALL_X - 28, y: 1210 }
+    ],
+    // Caminho sul até o Rio Largo
+    [
+      { x: 1020, y: 1520 }, { x: 1140, y: 1680 }, { x: 1255, y: 1815 },
+      { x: 1320, y: riverY(1320) - 32 }
+    ]
+  ];
+
+  // Rios de lava descendo da Caldeira (evitando a trilha de entrada)
+  const LAVA_RIVERS = [
+    [
+      { x: 1665, y: 1015 }, { x: 1710, y: 1090 }, { x: 1690, y: 1175 },
+      { x: 1765, y: 1250 }, { x: 1740, y: 1340 }
+    ],
+    [
+      { x: 1435, y: 1005 }, { x: 1370, y: 1085 }, { x: 1345, y: 1170 }
+    ]
+  ];
+
+  // Estado simples de áreas reveladas (para o minimapa e futura persistência)
+  const explored = new Uint8Array(Math.ceil(WORLD_W / 80) * Math.ceil(WORLD_H / 80));
+  const EX_COLS = Math.ceil(WORLD_W / 80);
+
+  // Obstáculos decorativos/colisão determinísticos
+  const obstacles = [];
+  function distSeg(px, py, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2));
+    return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+  }
+
+  function nearAnyRoad(x, y, pad = 62) {
+    return ROADS.some((r) => r.slice(1).some((b, i) => distSeg(x, y, r[i], b) < pad));
+  }
+
+  function nearAnyLava(x, y, pad = 34) {
+    return LAVA_RIVERS.some((r) => r.slice(1).some((b, i) => distSeg(x, y, r[i], b) < pad));
+  }
+
+  function isMountainZone(x, y) {
+    const d = Math.hypot((x - 1550) * 0.85, (y - 1030) * 1.15);
+    return d < 520;
+  }
+
+  function isFoothillZone(x, y) {
+    const d = Math.hypot((x - 1550) * 0.78, (y - 1040) * 1.05);
+    return d < 660;
+  }
+
+  function seeded(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  // Gera pedras, cactos, árvores secas e afloramentos rochosos
+  for (let i = 0; i < 240; i++) {
+    const x = WEST_LIMIT_X + 60 + seeded(i * 3 + 1) * (WALL_X - WEST_LIMIT_X - 140);
+    const y = 340 + seeded(i * 3 + 2) * (1900 - 340);
+    if (y > riverY(x) - 65) continue;
+    if (y < northY(x) + 55) continue;
+    if (Math.hypot(x - CRATER.x, y - CRATER.y) < 190) continue;
+    if (Object.values(POIS).some((p) => Math.hypot(x - p.x, y - p.y) < 135)) continue;
+    if (nearAnyRoad(x, y, 70) || nearAnyLava(x, y, 42)) continue;
+    if (obstacles.some((o) => Math.hypot(o.x - x, o.y - y) < 58)) continue;
+
+    const r = 13 + seeded(i * 3 + 3) * 15;
+    let type = 'duneRock';
+    if (isMountainZone(x, y)) type = i % 3 === 0 ? 'basalt' : 'rock';
+    else if (isFoothillZone(x, y)) type = i % 2 === 0 ? 'rock' : 'scrub';
+    else if (y > riverY(x) - 210) type = i % 3 === 0 ? 'palm' : 'scrub';
+    else type = i % 4 === 0 ? 'cactus' : (i % 3 === 0 ? 'duneRock' : 'scrub');
+
+    obstacles.push({ x, y, r, type, solid: type !== 'scrub' });
+  }
+
+  // Poeira/brasas ambientes sutis (renderizadas apenas na viewport)
+  const particles = Array.from({ length: 28 }, (_, i) => ({
+    x: seeded(i * 11 + 5) * WORLD_W,
+    y: seeded(i * 11 + 9) * WORLD_H,
+    s: 1.5 + seeded(i * 7) * 2.2,
+    spd: 12 + seeded(i * 13) * 18,
+    phase: seeded(i * 17) * Math.PI * 2
+  }));
+
+  function roundRect(targetCtx, x, y, w, h, r) {
+    targetCtx.beginPath();
+    targetCtx.roundRect(x, y, w, h, r);
+    targetCtx.fill();
+  }
+
+  // === Pré-renderização do terreno estático ===
+  function buildTerrain() {
+    terrainCanvas = document.createElement('canvas');
+    terrainCanvas.width = WORLD_W * TERRAIN_SCALE;
+    terrainCanvas.height = WORLD_H * TERRAIN_SCALE;
+    terrainCtx = terrainCanvas.getContext('2d');
+    const c = terrainCtx;
+    c.save();
+    c.scale(TERRAIN_SCALE, TERRAIN_SCALE);
+
+    // Base: Deserto dourado/ocre
+    const desertGrad = c.createLinearGradient(0, 0, WORLD_W, WORLD_H);
+    desertGrad.addColorStop(0, '#c89f69');
+    desertGrad.addColorStop(0.5, '#d6b078');
+    desertGrad.addColorStop(1, '#bd9058');
+    c.fillStyle = desertGrad;
+    c.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Dunas e ondulações de areia
+    for (let i = 0; i < 110; i++) {
+      const dx = seeded(i * 5 + 1) * WORLD_W;
+      const dy = 260 + seeded(i * 5 + 2) * 1750;
+      const w = 130 + seeded(i * 5 + 3) * 180;
+      const h = 28 + seeded(i * 5 + 4) * 38;
+      c.fillStyle = i % 2 ? 'rgba(244, 214, 162, 0.28)' : 'rgba(156, 114, 62, 0.22)';
+      c.beginPath();
+      c.ellipse(dx, dy, w, h, (seeded(i) - 0.5) * 0.4, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Faixa fértil perto do Rio Largo
+    c.fillStyle = '#7e8f58';
+    c.beginPath();
+    c.moveTo(0, WORLD_H);
+    for (let x = 0; x <= WORLD_W; x += 40) c.lineTo(x, riverY(x) - 105 + Math.sin(x * 0.008) * 18);
+    c.lineTo(WORLD_W, WORLD_H);
+    c.closePath();
+    c.fill();
+
+    // Base da região montanhosa central (Maciço da Caldeira)
+    c.fillStyle = '#7d6b56';
+    c.beginPath();
+    c.ellipse(1550, 1040, 650, 505, -0.06, 0, Math.PI * 2);
+    c.fill();
+
+    // Platô rochoso intermediário
+    c.fillStyle = '#5e5248';
+    c.beginPath();
+    c.ellipse(1550, 1015, 515, 385, -0.04, 0, Math.PI * 2);
+    c.fill();
+
+    // Cone vulcânico / encosta escura
+    c.fillStyle = '#403834';
+    c.beginPath();
+    c.ellipse(1550, 995, 345, 245, -0.05, 0, Math.PI * 2);
+    c.fill();
+
+    // Anéis de rocha em degraus (relevo da montanha)
+    c.strokeStyle = 'rgba(28, 22, 18, 0.45)';
+    c.lineWidth = 8;
+    for (const [rx, ry, offY] of [[610, 470, 36], [470, 345, 18], [315, 220, -2]]) {
+      c.beginPath();
+      c.ellipse(1550, 1005 + offY, rx, ry, -0.05, 0.25, Math.PI - 0.25);
+      c.stroke();
+    }
+
+    // Trilhas rústicas de terra e pedra (sem cara de rodovia)
+    ROADS.forEach((r, ri) => {
+      for (let i = 0; i < r.length - 1; i++) {
+        const a = r[i];
+        const b = r[i + 1];
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(4, Math.ceil(segLen / 18));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const bx = a.x + (b.x - a.x) * t;
+          const by = a.y + (b.y - a.y) * t;
+          const onMtn = isMountainZone(bx, by);
+          const seed = ri * 1000 + i * 100 + s;
+          const jx = (seeded(seed + 1) - 0.5) * 14;
+          const jy = (seeded(seed + 2) - 0.5) * 14;
+          const rx = (onMtn ? 22 : 25) + seeded(seed + 3) * 10;
+          const ry = (onMtn ? 15 : 18) + seeded(seed + 4) * 8;
+
+          // Borda batida escura
+          c.fillStyle = onMtn ? 'rgba(66, 54, 44, 0.52)' : 'rgba(140, 102, 58, 0.38)';
+          c.beginPath();
+          c.ellipse(bx + jx, by + jy, rx + 5, ry + 4, seeded(seed) * Math.PI, 0, Math.PI * 2);
+          c.fill();
+
+          // Leito principal de terra / cascalho
+          c.fillStyle = onMtn ? 'rgba(130, 111, 88, 0.72)' : 'rgba(196, 162, 109, 0.65)';
+          c.beginPath();
+          c.ellipse(bx + jx * 0.6, by + jy * 0.6, rx, ry, seeded(seed + 5) * Math.PI, 0, Math.PI * 2);
+          c.fill();
+
+          // Pedras / degraus rústicos na subida da Caldeira
+          if (onMtn && s % 2 === 0) {
+            c.fillStyle = 'rgba(84, 72, 62, 0.65)';
+            c.beginPath();
+            c.ellipse(bx + (seeded(seed + 7) - 0.5) * 20, by + (seeded(seed + 8) - 0.5) * 14, 7 + seeded(seed + 9) * 5, 4 + seeded(seed + 10) * 3, seeded(seed + 6), 0, Math.PI * 2);
+            c.fill();
+          } else if (!onMtn && s % 3 === 0) {
+            c.fillStyle = 'rgba(128, 92, 52, 0.45)';
+            c.beginPath();
+            c.arc(bx + (seeded(seed + 11) - 0.5) * 34, by + (seeded(seed + 12) - 0.5) * 26, 2.5 + seeded(seed + 13) * 2, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+      }
+    });
+
+    // Cratera da Caldeira
+    c.fillStyle = '#241f1c';
+    c.beginPath();
+    c.ellipse(CRATER.x, CRATER.y, CRATER.rx, CRATER.ry, -0.08, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#993e22';
+    c.lineWidth = 14;
+    c.beginPath();
+    c.ellipse(CRATER.x, CRATER.y, CRATER.rx - 26, CRATER.ry - 16, -0.08, 0, Math.PI * 2);
+    c.stroke();
+    c.strokeStyle = '#f2913d';
+    c.lineWidth = 6;
+    c.beginPath();
+    c.ellipse(CRATER.x, CRATER.y, CRATER.rx - 44, CRATER.ry - 26, -0.08, 0, Math.PI * 2);
+    c.stroke();
+
+    // Povoado do Oásis
+    c.fillStyle = '#5e7e49';
+    c.beginPath();
+    c.ellipse(POIS.povoado.x, POIS.povoado.y, 145, 95, 0, 0, Math.PI * 2);
+    c.fill();
+    // Poço d'água / pequeno oásis
+    c.fillStyle = '#3b8da8';
+    c.beginPath();
+    c.ellipse(POIS.povoado.x - 10, POIS.povoado.y + 8, 34, 20, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#75b8cc';
+    c.lineWidth = 3;
+    c.stroke();
+    for (const h of [
+      { x: POIS.povoado.x - 80, y: POIS.povoado.y - 34 },
+      { x: POIS.povoado.x + 12, y: POIS.povoado.y - 52 },
+      { x: POIS.povoado.x + 76, y: POIS.povoado.y + 8 },
+      { x: POIS.povoado.x - 62, y: POIS.povoado.y + 42 }
+    ]) {
+      c.fillStyle = '#8b6344';
+      roundRect(c, h.x - 24, h.y - 16, 48, 34, 5);
+      c.fillStyle = '#b97b4c';
+      c.beginPath();
+      c.moveTo(h.x - 30, h.y - 14);
+      c.lineTo(h.x, h.y - 38);
+      c.lineTo(h.x + 30, h.y - 14);
+      c.closePath();
+      c.fill();
+      c.fillStyle = '#e6c58b';
+      c.fillRect(h.x - 5, h.y + 3, 10, 15);
+    }
+
+    // Entrada da Caldeira
+    c.fillStyle = '#1b1817';
+    c.beginPath();
+    c.ellipse(POIS.vulcao.x, POIS.vulcao.y, 50, 32, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#e07234';
+    c.lineWidth = 6;
+    c.stroke();
+
+    // Cais / pier no Rio Largo
+    const pyPier = riverY(POIS.cais.x);
+    c.fillStyle = '#6f4e32';
+    roundRect(c, POIS.cais.x - 28, pyPier - 45, 56, 72, 4);
+    c.strokeStyle = '#432d1c';
+    c.lineWidth = 3;
+    for (let y = pyPier - 36; y < pyPier + 22; y += 12) {
+      c.beginPath();
+      c.moveTo(POIS.cais.x - 28, y);
+      c.lineTo(POIS.cais.x + 28, y);
+      c.stroke();
+    }
+
+    // Limite oeste: falésias do deserto
+    c.fillStyle = '#6d543c';
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(WEST_LIMIT_X, 0);
+    for (let y = 0; y <= WORLD_H; y += 60) c.lineTo(WEST_LIMIT_X - 18 + Math.sin(y * 0.015) * 28, y);
+    c.lineTo(0, WORLD_H);
+    c.closePath();
+    c.fill();
+
+    // Cadeia de montanhas no limite norte
+    c.fillStyle = '#433d3a';
+    c.fillRect(0, 0, WORLD_W, NORTH_LIMIT_Y + 40);
+    for (let x = -40; x < WORLD_W + 120; x += 110) {
+      const peakH = 110 + seeded(x) * 140;
+      const base = northY(x) + 38;
+      // Sombra
+      c.fillStyle = '#312c29';
+      c.beginPath();
+      c.moveTo(x - 115, base);
+      c.lineTo(x, base - peakH);
+      c.lineTo(x + 115, base);
+      c.closePath();
+      c.fill();
+      // Face iluminada
+      c.fillStyle = '#5c534d';
+      c.beginPath();
+      c.moveTo(x - 115, base);
+      c.lineTo(x, base - peakH);
+      c.lineTo(x + 12, base);
+      c.closePath();
+      c.fill();
+      // Topo claro / neve ou cinza
+      c.fillStyle = '#b9b2aa';
+      c.beginPath();
+      c.moveTo(x - 32, base - peakH * 0.72);
+      c.lineTo(x, base - peakH);
+      c.lineTo(x + 28, base - peakH * 0.74);
+      c.lineTo(x + 4, base - peakH * 0.65);
+      c.closePath();
+      c.fill();
+    }
+
+    // Muralha Leste + torres + Portão Trancado
+    c.fillStyle = '#56504b';
+    c.fillRect(WALL_X, 0, WORLD_W - WALL_X, WORLD_H);
+    c.fillStyle = '#7c746c';
+    c.fillRect(WALL_X - 10, 0, 38, WORLD_H);
+    // Ameias
+    c.fillStyle = '#403b37';
+    for (let y = 20; y < WORLD_H; y += 52) {
+      c.fillRect(WALL_X - 16, y, 16, 26);
+    }
+    // Torres
+    for (const ty of [620, 1020, 1400, 1780]) {
+      c.fillStyle = '#49433f';
+      roundRect(c, WALL_X - 36, ty - 42, 76, 84, 8);
+      c.fillStyle = '#6d655d';
+      roundRect(c, WALL_X - 28, ty - 34, 60, 68, 6);
+    }
+    // Portão trancado
+    const gateY = POIS.portao.y;
+    c.fillStyle = '#26201c';
+    roundRect(c, WALL_X - 22, gateY - 58, 48, 116, 6);
+    c.strokeStyle = '#9aa1a8';
+    c.lineWidth = 5;
+    for (let gy = gateY - 46; gy <= gateY + 46; gy += 16) {
+      c.beginPath();
+      c.moveTo(WALL_X - 18, gy);
+      c.lineTo(WALL_X + 22, gy);
+      c.stroke();
+    }
+    // Cadeado dourado no portão
+    c.fillStyle = '#e0a93e';
+    roundRect(c, WALL_X - 10, gateY - 12, 22, 22, 4);
+    c.strokeStyle = '#e0a93e';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.arc(WALL_X + 1, gateY - 12, 8, Math.PI, Math.PI * 2);
+    c.stroke();
+
+    // Obstáculos desenhados no terreno estático
+    for (const o of obstacles) drawStaticObstacle(c, o);
+
+    // Rótulos fixos removidos: agora aparecem apenas quando o jogador se aproxima
+    c.restore();
+  }
+
+  function drawStaticObstacle(c, o) {
+    c.fillStyle = 'rgba(20, 16, 12, 0.25)';
+    c.beginPath();
+    c.ellipse(o.x + 2, o.y + o.r * 0.5, o.r * 0.95, o.r * 0.45, 0, 0, Math.PI * 2);
+    c.fill();
+
+    if (o.type === 'rock' || o.type === 'basalt' || o.type === 'duneRock') {
+      c.fillStyle = o.type === 'basalt' ? '#3f3835' : (o.type === 'duneRock' ? '#9e7e56' : '#736a5f');
+      c.beginPath();
+      c.moveTo(o.x - o.r, o.y + o.r * 0.35);
+      c.lineTo(o.x - o.r * 0.5, o.y - o.r * 0.72);
+      c.lineTo(o.x + o.r * 0.4, o.y - o.r * 0.9);
+      c.lineTo(o.x + o.r, o.y + o.r * 0.4);
+      c.closePath();
+      c.fill();
+      c.fillStyle = o.type === 'basalt' ? '#5c504b' : (o.type === 'duneRock' ? '#c2a072' : '#948a7c');
+      c.beginPath();
+      c.moveTo(o.x - o.r * 0.4, o.y - o.r * 0.5);
+      c.lineTo(o.x + o.r * 0.35, o.y - o.r * 0.78);
+      c.lineTo(o.x + o.r * 0.65, o.y);
+      c.closePath();
+      c.fill();
+    } else if (o.type === 'cactus') {
+      c.strokeStyle = '#3f6e44';
+      c.lineWidth = 8;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(o.x, o.y + 8);
+      c.lineTo(o.x, o.y - 20);
+      c.moveTo(o.x, o.y - 4);
+      c.lineTo(o.x - 10, o.y - 6);
+      c.lineTo(o.x - 10, o.y - 16);
+      c.moveTo(o.x, o.y - 8);
+      c.lineTo(o.x + 10, o.y - 10);
+      c.lineTo(o.x + 10, o.y - 19);
+      c.stroke();
+    } else if (o.type === 'palm') {
+      c.fillStyle = '#4f7f48';
+      c.beginPath();
+      c.arc(o.x, o.y - 4, o.r * 0.95, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#6ca156';
+      c.beginPath();
+      c.arc(o.x - 3, o.y - 7, o.r * 0.58, 0, Math.PI * 2);
+      c.fill();
+    } else {
+      c.fillStyle = '#7b7346';
+      c.beginPath();
+      c.ellipse(o.x, o.y, o.r * 0.7, o.r * 0.45, 0.2, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  // === Névoa de batalha (Fog of War) ===
+  function buildFog() {
+    fogCanvas = document.createElement('canvas');
+    fogCanvas.width = Math.round(WORLD_W * FOG_SCALE);
+    fogCanvas.height = Math.round(WORLD_H * FOG_SCALE);
+    fogCtx = fogCanvas.getContext('2d');
+    fogCtx.fillStyle = 'rgba(13, 15, 18, 0.95)';
+    fogCtx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
+    // Revela o ponto inicial
+    revealFog(player.x, player.y, FOG_RADIUS + 40);
+  }
+
+  function revealFog(wx, wy, radius = FOG_RADIUS) {
+    const fx = wx * FOG_SCALE;
+    const fy = wy * FOG_SCALE;
+    const fr = radius * FOG_SCALE;
+    fogCtx.save();
+    fogCtx.globalCompositeOperation = 'destination-out';
+    const g = fogCtx.createRadialGradient(fx, fy, fr * 0.35, fx, fy, fr);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(0.75, 'rgba(0,0,0,0.85)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    fogCtx.fillStyle = g;
+    fogCtx.beginPath();
+    fogCtx.arc(fx, fy, fr, 0, Math.PI * 2);
+    fogCtx.fill();
+    fogCtx.restore();
+
+    const rCells = Math.ceil(radius / 80);
+    const cx = Math.floor(wx / 80);
+    const cy = Math.floor(wy / 80);
+    const rows = Math.ceil(WORLD_H / 80);
+    for (let dy = -rCells; dy <= rCells; dy++) {
+      for (let dx = -rCells; dx <= rCells; dx++) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < EX_COLS && ny < rows) {
+          if (Math.hypot(dx * 80, dy * 80) <= radius) explored[ny * EX_COLS + nx] = 1;
+        }
+      }
+    }
+  }
+
+  function blocked(x, y) {
+    if (x < WEST_LIMIT_X + player.r || x > WALL_X - 24 - player.r) return true;
+    if (y < northY(x) + 34 + player.r || y > riverY(x) - 10 - player.r) return true;
+    const inCrater = ((x - CRATER.x) / (CRATER.rx + player.r - 12)) ** 2 + ((y - CRATER.y) / (CRATER.ry + player.r - 8)) ** 2 < 1;
+    if (inCrater) return true;
+    // Não deixa subir a encosta da Caldeira fora da trilha ou da clareira de entrada
+    if (isMountainZone(x, y)) {
+      const atEntrance = Math.hypot(x - POIS.vulcao.x, y - POIS.vulcao.y) < 82;
+      if (!atEntrance && !nearAnyRoad(x, y, 40)) return true;
+    }
+    if (nearAnyLava(x, y, 10 + player.r)) return true;
+    return obstacles.some((o) => o.solid && Math.hypot(x - o.x, y - o.y) < o.r * 0.8 + player.r);
+  }
+
+  function drawAnimatedRiverAndLava() {
+    // Rio Largo na parte sul
+    ctx.fillStyle = '#255c78';
+    ctx.beginPath();
+    ctx.moveTo(0, WORLD_H);
+    for (let x = 0; x <= WORLD_W; x += 36) ctx.lineTo(x, riverY(x));
+    ctx.lineTo(WORLD_W, WORLD_H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Margem rasa
+    ctx.strokeStyle = '#4f9cb5';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    for (let x = 0; x <= WORLD_W; x += 36) {
+      if (x === 0) ctx.moveTo(x, riverY(x) + 8);
+      else ctx.lineTo(x, riverY(x) + 8);
+    }
+    ctx.stroke();
+
+    // Ondas animadas
+    ctx.strokeStyle = 'rgba(205, 240, 255, 0.35)';
+    ctx.lineWidth = 3;
+    const startX = Math.max(0, Math.floor(cam.x / 120) * 120 - 120);
+    const endX = Math.min(WORLD_W, cam.x + W / CAM_ZOOM + 120);
+    for (let x = startX; x < endX; x += 120) {
+      const off = (worldTime * 48) % 120;
+      const wx = x + off;
+      const wy = riverY(wx) + 60 + Math.sin(wx * 0.015) * 18;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.lineTo(wx + 38, wy);
+      ctx.stroke();
+    }
+
+    // Rios de lava pulsantes
+    const pulse = 0.85 + Math.sin(worldTime * 3.5) * 0.15;
+    for (const r of LAVA_RIVERS) {
+      ctx.strokeStyle = '#9e3819';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(r[0].x, r[0].y);
+      for (let i = 1; i < r.length; i++) ctx.lineTo(r[i].x, r[i].y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 166, 64, ' + pulse.toFixed(2) + ')';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+    }
+  }
+
+  function drawPlayer() {
+    const px = player.x;
+    const py = player.y;
+    const moving = !!moveTarget || keys.arrowright || keys.arrowleft || keys.arrowup || keys.arrowdown || keys.w || keys.a || keys.s || keys.d || Math.hypot(touch.x, touch.y) > 0;
+    const bob = moving ? Math.sin(worldTime * 13) * 2.2 : 0;
+    const flip = player.face.x < -0.15 ? -1 : 1;
+
+    ctx.save();
+    // Sombra no chão
+    ctx.fillStyle = 'rgba(18, 14, 10, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 13, 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(px, py + bob);
+    ctx.scale(flip, 1);
+
+    // Fita de cabelo esvoaçante (estilo xianxia)
+    const flutter = Math.sin(worldTime * 7) * 3;
+    ctx.strokeStyle = '#a04934';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -13);
+    ctx.quadraticCurveTo(-14, -16 + flutter, -21, -10 + flutter * 1.2);
+    ctx.stroke();
+
+    // Túnica de cultivador (branco + azul marcial)
+    ctx.fillStyle = '#efe2d2';
+    ctx.strokeStyle = '#18222b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-8, -4);
+    ctx.lineTo(-11, 11);
+    ctx.lineTo(11, 11);
+    ctx.lineTo(8, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sobre-túnica azul
+    ctx.fillStyle = '#a04934';
+    ctx.beginPath();
+    ctx.moveTo(-6, -3);
+    ctx.lineTo(-9, 10);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(6, -3);
+    ctx.lineTo(0, 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faixa dourada na cintura
+    ctx.fillStyle = '#5e3824';
+    ctx.fillRect(-8, 3, 16, 3);
+
+    // Cabeça
+    ctx.fillStyle = '#f0cfb0';
+    ctx.beginPath();
+    ctx.arc(0, -9, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cabelo espetado escuro + coque xianxia
+    ctx.fillStyle = '#231c1a';
+    ctx.beginPath();
+    ctx.moveTo(-8, -10);
+    ctx.lineTo(-6, -18);
+    ctx.lineTo(-1, -15);
+    ctx.lineTo(3, -19);
+    ctx.lineTo(8, -10);
+    ctx.quadraticCurveTo(0, -13, -8, -10);
+    ctx.closePath();
+    ctx.fill();
+    // Olhinho expressivo
+    ctx.fillStyle = '#18222b';
+    ctx.fillRect(2, -10, 2.2, 2.6);
+
+    ctx.restore();
+  }
+
+  function drawCaldeiraSmoke() {
+    for (const sf of smokePuffs) {
+      const t = sf.age / sf.life;
+      const sx = CRATER.x + sf.ox + Math.sin(sf.age * 1.4) * 18 + t * sf.drift * 2;
+      const sy = CRATER.y - 12 - t * 155;
+      const r = sf.sz * (0.75 + t * 1.35);
+      const alpha = (1 - t) * 0.44 * Math.min(1, t * 4);
+      ctx.fillStyle = 'rgba(72, 66, 64, ' + alpha.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function isExploredAt(wx, wy) {
+    const cx = Math.floor(wx / 80);
+    const cy = Math.floor(wy / 80);
+    const rows = Math.ceil(WORLD_H / 80);
+    if (cx < 0 || cy < 0 || cx >= EX_COLS || cy >= rows) return false;
+    return explored[cy * EX_COLS + cx] === 1;
+  }
+
+  function drawPoiMarkers() {
+    const styles = {
+      povoado: { color: '#f2e2b3', icon: '⌂' },
+      vulcao: { color: '#ff8a3d', icon: '▲' },
+      portao: { color: '#e6c26e', icon: '⛨' },
+      cais: { color: '#6ec4e0', icon: '≈' }
+    };
+    const pulse = 1 + Math.sin(worldTime * 4) * 0.1;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of Object.values(POIS)) {
+      const st = styles[p.id] || { color: '#fff', icon: '•' };
+      const dist = Math.hypot(player.x - p.x, player.y - p.y);
+      const markerY = p.y - 36 + Math.sin(worldTime * 3 + p.x * 0.01) * 3;
+
+      // Marcador discreto no mapa
+      ctx.save();
+      ctx.translate(p.x, markerY);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.82)';
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = st.color;
+      ctx.font = 'bold 20px system-ui';
+      ctx.fillText(st.icon, 0, 1);
+      ctx.restore();
+
+      // Nome aparece apenas ao se aproximar
+      if (dist < 250) {
+        const alpha = Math.max(0, Math.min(1, (250 - dist) / 70));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = 'bold 20px system-ui';
+        const tw = ctx.measureText(p.label).width;
+        ctx.fillStyle = 'rgba(16, 14, 12, 0.84)';
+        roundRect(ctx, p.x - tw / 2 - 12, markerY - 46, tw + 24, 30, 8);
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(p.x - tw / 2 - 12, markerY - 46, tw + 24, 30);
+        ctx.fillStyle = '#f8f0dc';
+        ctx.fillText(p.label, p.x, markerY - 31);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawMinimap() {
+    const mw = 104;
+    const mh = Math.round(mw * (WORLD_H / WORLD_W));
+    const mx = W - mw - 14;
+    const my = 14;
+    const sx = mw / WORLD_W;
+    const sy = mh / WORLD_H;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(16, 18, 22, 0.84)';
+    roundRect(ctx, mx - 3, my - 3, mw + 6, mh + 6, 7);
+    ctx.strokeStyle = '#6f6457';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(mx - 3, my - 3, mw + 6, mh + 6);
+
+    // Mostra apenas o terreno já revelado
+    ctx.drawImage(terrainCanvas, mx, my, mw, mh);
+    ctx.drawImage(fogCanvas, mx, my, mw, mh);
+
+    // Marcações dos POIs já descobertos
+    const pinColors = { povoado: '#f2e2b3', vulcao: '#ff7e36', portao: '#e6c26e', cais: '#6ec4e0' };
+    for (const p of Object.values(POIS)) {
+      if (!isExploredAt(p.x, p.y)) continue;
+      ctx.fillStyle = pinColors[p.id] || '#fff';
+      ctx.beginPath();
+      ctx.arc(mx + p.x * sx, my + p.y * sy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ponto do jogador
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(mx + player.x * sx, my + player.y * sy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const viewW = W / CAM_ZOOM;
+    const viewH = H / CAM_ZOOM;
+    ctx.save();
+    ctx.scale(CAM_ZOOM, CAM_ZOOM);
+    ctx.translate(-cam.x, -cam.y);
+
+    // Desenha recorte visível do terreno pré-renderizado
+    ctx.drawImage(terrainCanvas, 0, 0, WORLD_W, WORLD_H);
+    drawAnimatedRiverAndLava();
+
+    // Poeira / brasas ambientes
+    ctx.fillStyle = 'rgba(255, 228, 175, 0.45)';
+    for (const pt of particles) {
+      const px = (pt.x + worldTime * pt.spd) % WORLD_W;
+      const py = pt.y + Math.sin(worldTime + pt.phase) * 14;
+      if (px < cam.x - 10 || px > cam.x + viewW + 10 || py < cam.y - 10 || py > cam.y + viewH + 10) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, pt.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (moveTarget) {
+      const pulse = 0.55 + Math.sin(worldTime * 8) * 0.25;
+      ctx.strokeStyle = 'rgba(245, 224, 155, ' + pulse.toFixed(2) + ')';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(moveTarget.x, moveTarget.y, 12 + Math.sin(worldTime * 6) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    drawPlayer();
+    drawCaldeiraSmoke();
+    drawPoiMarkers();
+
+    // Névoa de batalha
+    ctx.drawImage(fogCanvas, 0, 0, WORLD_W, WORLD_H);
+
+    ctx.restore();
+
+    // HUD: Bússola + Minimapa
+    ctx.fillStyle = 'rgba(18, 22, 20, 0.78)';
+    roundRect(ctx, 16, 16, 92, 36, 8);
+    ctx.fillStyle = '#f0ead8';
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillText('N ↑  Caldeira', 26, 38);
+
+    drawMinimap();
+  }
+
+  function update(dt) {
+    worldTime += dt;
+    for (const sf of smokePuffs) {
+      sf.age += dt;
+      if (sf.age >= sf.life) sf.age -= sf.life;
+    }
+
+    let dx = (keys.arrowright || keys.d ? 1 : 0) - (keys.arrowleft || keys.a ? 1 : 0) + touch.x;
+    let dy = (keys.arrowdown || keys.s ? 1 : 0) - (keys.arrowup || keys.w ? 1 : 0) + touch.y;
+    const keyM = Math.hypot(dx, dy);
+    if (keyM > 0) {
+      moveTarget = null;
+      stuckTime = 0;
+    } else if (moveTarget) {
+      const tx = moveTarget.x - player.x;
+      const ty = moveTarget.y - player.y;
+      const dist = Math.hypot(tx, ty);
+      if (dist < 10) {
+        moveTarget = null;
+        stuckTime = 0;
+      } else {
+        dx = tx / dist;
+        dy = ty / dist;
+      }
+    }
+
+    const m = Math.hypot(dx, dy);
+    if (m) {
+      dx /= m; dy /= m;
+      player.face = { x: dx, y: dy };
+      const ox = player.x;
+      const oy = player.y;
+      const nx = player.x + dx * player.speed * dt;
+      const ny = player.y + dy * player.speed * dt;
+      if (!blocked(nx, player.y)) player.x = nx;
+      if (!blocked(player.x, ny)) player.y = ny;
+      if (moveTarget) {
+        if (Math.hypot(player.x - ox, player.y - oy) < 0.25) {
+          stuckTime += dt;
+          if (stuckTime > 0.3) { moveTarget = null; stuckTime = 0; }
+        } else {
+          stuckTime = 0;
+        }
+      }
+      revealFog(player.x, player.y);
+    }
+
+    // Câmera suave travada nos limites do mapa
+    const viewW = W / CAM_ZOOM;
+    const viewH = H / CAM_ZOOM;
+    const targetX = Math.max(0, Math.min(WORLD_W - viewW, player.x - viewW / 2));
+    const targetY = Math.max(0, Math.min(WORLD_H - viewH, player.y - viewH / 2));
+    cam.x += (targetX - cam.x) * Math.min(1, dt * 8);
+    cam.y += (targetY - cam.y) * Math.min(1, dt * 8);
+
+    near = null;
+    for (const p of Object.values(POIS)) {
+      if (Math.hypot(player.x - p.x, player.y - p.y) < p.r) {
+        near = p.id;
+        break;
+      }
+    }
+
+    const promptEl = document.getElementById('prompt');
+    const ib = document.getElementById('interact');
+    if (near) {
+      const info = POIS[near];
+      promptEl.style.display = 'block';
+      promptEl.textContent = info.prompt;
+      ib.classList.toggle('ready', !!info.interactable);
+    } else {
+      promptEl.style.display = 'none';
+      ib.classList.remove('ready');
+    }
+
+    let locName = 'Deserto ao redor';
+    if (near) locName = POIS[near].label;
+    else if (isMountainZone(player.x, player.y)) locName = 'Encostas da Caldeira';
+    else if (player.y > riverY(player.x) - 130) locName = 'Margem do Rio Largo';
+    else if (player.x > WALL_X - 180) locName = 'Muralha Leste';
+    document.getElementById('location').textContent = locName;
+  }
+
+  function interact() {
+    if (!isActive()) return;
+    if (near === 'vulcao') {
+      onEnterVulcao();
+    } else if (near === 'portao') {
+      const promptEl = document.getElementById('prompt');
+      promptEl.style.display = 'block';
+      promptEl.textContent = '🔒 Este portão está trancado. Talvez haja uma chave na Caldeira...';
+    }
+  }
+
+  function resetPlayerNearEntrance() {
+    player.x = POIS.vulcao.x - 10;
+    player.y = POIS.vulcao.y + 62;
+    revealFog(player.x, player.y);
+    const vw0 = W / CAM_ZOOM;
+    const vh0 = H / CAM_ZOOM;
+    cam.x = Math.max(0, Math.min(WORLD_W - vw0, player.x - vw0 / 2));
+    cam.y = Math.max(0, Math.min(WORLD_H - vh0, player.y - vh0 / 2));
+  }
+
+  function init(opts) {
+    onEnterVulcao = opts.onEnterVulcao;
+    isActive = opts.isActive;
+    canvas = document.getElementById('world');
+    ctx = canvas.getContext('2d');
+    const resizeCanvas = () => {
+      const rect = canvas.getBoundingClientRect();
+      W = Math.max(320, Math.round(rect.width || window.innerWidth));
+      H = Math.max(320, Math.round(rect.height || window.innerHeight - 130));
+      canvas.width = W;
+      canvas.height = H;
+      const vwr = W / CAM_ZOOM;
+      const vhr = H / CAM_ZOOM;
+      cam.x = Math.max(0, Math.min(WORLD_W - vwr, player.x - vwr / 2));
+      cam.y = Math.max(0, Math.min(WORLD_H - vhr, player.y - vhr / 2));
+    };
+    buildTerrain();
+    buildFog();
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+      keys[k] = true;
+      if (k === 'e' || k === 'enter') interact();
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!isActive()) return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = (W / CAM_ZOOM) / rect.width;
+      const sy = (H / CAM_ZOOM) / rect.height;
+      const wx = cam.x + (e.clientX - rect.left) * sx;
+      const wy = cam.y + (e.clientY - rect.top) * sy;
+      moveTarget = { x: Math.max(WEST_LIMIT_X, Math.min(WALL_X - 28, wx)), y: Math.max(NORTH_LIMIT_Y, Math.min(WORLD_H - 120, wy)) };
+      stuckTime = 0;
+    });
+
+    const ib = document.getElementById('interact');
+    ib.onclick = interact;
+    ['contextmenu', 'selectstart'].forEach((ev) => ib.addEventListener(ev, (e) => e.preventDefault()));
+  }
+
+  return { init, update, draw, interact, resetPlayerNearEntrance };
+})();
+
+</script>
+  <script>
+window.RG = window.RG || {};
+
+RG.cave = (() => {
+  const { RECIPES, BASIC_CARDS, CARD_INFO, AMBUSH_CHANCE, PLAYER_MAX_HP, cardLabel } = RG.data;
+
+  const TREE = { 0: [1, 2], 1: [3, 4], 2: [5, 6], 3: [7], 5: [8], 6: [9], 7: [10], 8: [11] };
+  const POS = [
+    [50, 91], [28, 74], [72, 74], [14, 54], [36, 54], [62, 54],
+    [86, 54], [14, 33], [62, 33], [86, 33], [14, 10], [62, 10]
+  ];
+  const TEXTS = {
+    battle: [
+      { name: 'Câmara incandescente', desc: 'Uma criatura guarda a câmara aquecida pelo fluxo de lava.' },
+      { name: 'Ninho profundo', desc: 'Há sinais de uma criatura adiante.' },
+      { name: 'Câmara da lava', desc: 'O calor aumenta. Algo se move perto do rio de lava.' },
+      { name: 'Galeria dos ecos', desc: 'Passos ecoam pelas paredes. Algo se aproxima.' },
+      { name: 'Poço de cinzas', desc: 'Cinzas quentes cobrem o chão e escondem uma presença.' }
+    ],
+    essenceFire: [
+      { name: 'Fenda incandescente', desc: 'Pequenas bolsas de calor se acumulam nas rachaduras. Há essência de fogo concentrada na pedra.' },
+      { name: 'Veio de fogo', desc: 'Cristais incandescentes pulsam entre as rochas. Há essência de fogo concentrada neles.' }
+    ],
+    essenceEarth: [
+      { name: 'Veio de terra', desc: 'Uma formação mineral atravessa a parede de basalto. Há essência de terra concentrada nela.' },
+      { name: 'Veio de basalto', desc: 'Uma camada profunda de basalto guarda essência de terra entre suas fraturas.' }
+    ],
+    exit: [
+      { name: 'Saída leste', desc: 'Uma saída natural leva de volta à encosta do vulcão.' },
+      { name: 'Saída oeste', desc: 'Uma abertura estreita conduz ao lado oposto da encosta.' }
+    ]
+  };
+
+  let nodes = [];
+  let currentNode = 0;
+  let visited = new Set([0]);
+  let revealed = new Set([0, 1, 2]);
+  let completedBattles = new Set();
+  let depletedEssenceNodes = new Set();
+  let lastNote = '';
+
+  let getState = null;
+  let onLeaveZone = () => {};
+  let onStartBattle = () => {};
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function buildCave() {
+    const par = {};
+    Object.entries(TREE).forEach(([p, cs]) => cs.forEach((c) => { par[c] = +p; }));
+    const depthOf = (id) => (id ? depthOf(par[id]) + 1 : 0);
+
+    let T;
+    for (let t = 0; t < 800; t++) {
+      T = { 0: 'entry', 1: 'battle', 2: 'battle', 10: 'exit', 11: 'exit' };
+      shuffle(['battle', 'battle', 'battle', 'essenceFire', 'essenceFire', 'essenceEarth', 'essenceEarth'])
+        .forEach((k, i) => { T[i + 3] = k; });
+      const bt = (id) => {
+        let n = 0;
+        for (let x = id; x; x = par[x]) if (T[x] === 'battle') n++;
+        return n;
+      };
+      const ess = [3, 4, 5, 6, 7, 8, 9].filter((id) => T[id].startsWith('essence'));
+      if (bt(10) >= 2 && bt(11) >= 2 && ess.filter((id) => bt(id) >= 2).length >= 2) break;
+    }
+
+    const pool = {};
+    Object.keys(TEXTS).forEach((k) => { pool[k] = shuffle(TEXTS[k].slice()); });
+
+    nodes = [];
+    for (let id = 0; id < 12; id++) {
+      const ty = T[id];
+      const tx = ty === 'entry'
+        ? { name: 'Entrada', desc: 'A passagem estreita desce para o interior do vulcão.' }
+        : pool[ty].pop();
+      nodes.push({
+        id,
+        x: POS[id][0],
+        y: POS[id][1],
+        type: ty,
+        name: tx.name,
+        desc: tx.desc,
+        links: [par[id], ...(TREE[id] || [])].filter((v) => v !== undefined),
+        depth: depthOf(id)
+      });
+    }
+  }
+
+  function reset() {
+    buildCave();
+    currentNode = 0;
+    visited = new Set([0]);
+    revealed = new Set([0, 1, 2]);
+    completedBattles = new Set();
+    depletedEssenceNodes = new Set();
+    lastNote = '';
+    const panel = document.getElementById('craftPanel');
+    if (panel) panel.style.display = 'none';
+  }
+
+  function markBattleCompleted(nodeId) {
+    if (nodes[nodeId] && nodes[nodeId].type === 'battle') completedBattles.add(nodeId);
+  }
+
+  function getNode(nodeId) {
+    return nodes[nodeId];
+  }
+
+  function deckRows(t) {
+    const { deck } = getState();
+    return Object.entries(deck[t]).filter(([, n]) => n > 0);
+  }
+
+  function render() {
+    const { essences, playerHp } = getState();
+    const map = document.getElementById('nodeMap');
+    const svg = document.getElementById('nodeLines');
+    map.querySelectorAll('.node').forEach((e) => e.remove());
+    svg.innerHTML = '';
+
+    for (const n of nodes) {
+      for (const id of n.links) {
+        if (id < n.id) continue;
+        const other = nodes[id];
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', n.x * 10);
+        line.setAttribute('y1', n.y * 5);
+        line.setAttribute('x2', other.x * 10);
+        line.setAttribute('y2', other.y * 5);
+        line.setAttribute('stroke', '#9b8060');
+        line.setAttribute('stroke-width', '5');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('opacity', revealed.has(n.id) && revealed.has(id) ? '.85' : '.18');
+        svg.appendChild(line);
+      }
+    }
+
+    for (const n of nodes) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'node';
+      b.style.left = n.x + '%';
+      b.style.top = n.y + '%';
+      const visible = revealed.has(n.id);
+      const available = nodes[currentNode].links.includes(n.id) && visible;
+      b.classList.toggle('hidden', !visible);
+      b.classList.toggle('available', available);
+      b.classList.toggle('current', n.id === currentNode);
+      b.classList.toggle('visited', visited.has(n.id) && n.id !== currentNode);
+      b.classList.toggle('exit', n.type === 'exit');
+      b.classList.toggle('completed', completedBattles.has(n.id));
+      b.disabled = !available || n.id === currentNode;
+
+      const icon = n.type === 'entry' ? '⌂'
+        : n.type === 'battle' ? (completedBattles.has(n.id) ? '✓' : '⚔')
+          : n.type === 'exit' ? '⇧'
+            : n.type === 'essenceFire' ? '🔥'
+              : n.type === 'essenceEarth' ? '🪨' : '◇';
+      const label = n.type === 'battle' ? (completedBattles.has(n.id) ? 'Concluída' : 'Batalha')
+        : n.type === 'exit' ? 'Saída'
+          : n.type === 'entry' ? 'Entrada'
+            : n.type === 'essenceFire' ? 'Fogo'
+              : n.type === 'essenceEarth' ? 'Terra' : 'Câmara';
+      b.innerHTML = icon + '<small>' + label + '</small>';
+      b.title = n.name;
+      b.onclick = () => moveNode(n.id);
+      map.appendChild(b);
+    }
+
+    const n = nodes[currentNode];
+    let info = '<strong>' + n.name + '</strong> · ' + n.desc;
+    if (n.type === 'battle') info += ' <span style="color:#e6a36b">(Combate conectado.)</span>';
+    if ((n.type === 'essenceEarth' || n.type === 'essenceFire') && !depletedEssenceNodes.has(n.id)) {
+      const label = n.type === 'essenceFire' ? 'fogo' : 'terra';
+      info += '<div style="margin-top:9px"><button type="button" class="essenceAction" id="absorbEssence">Absorver essência de ' + label + '</button></div>';
+    } else if (depletedEssenceNodes.has(n.id)) {
+      info += '<div style="margin-top:7px;color:#b6c3a6">A concentração foi esgotada nesta incursão.</div>';
+    }
+    if (lastNote) info += '<div style="margin-top:7px;color:#e6a36b">' + lastNote + '</div>';
+
+    document.getElementById('nodeInfo').innerHTML = info;
+    document.getElementById('hpCount').textContent = playerHp;
+    document.getElementById('fireCount').textContent = essences.fire;
+    document.getElementById('earthCount').textContent = essences.earth;
+    document.getElementById('craftButton').disabled = essences.fire + essences.earth < 2;
+
+    const absorb = document.getElementById('absorbEssence');
+    if (absorb) absorb.onclick = () => absorbEssence(n.id);
+  }
+
+  function absorbEssence(nodeId) {
+    const n = nodes[nodeId];
+    if (!n || depletedEssenceNodes.has(nodeId)) return;
+    const { essences } = getState();
+    if (n.type === 'essenceFire') essences.fire++;
+    else if (n.type === 'essenceEarth') essences.earth++;
+    else return;
+    depletedEssenceNodes.add(nodeId);
+    document.getElementById('craftPanel').style.display = 'none';
+    render();
+  }
+
+  function openCraft() {
+    const { essences } = getState();
+    const panel = document.getElementById('craftPanel');
+    const pairs = [
+      { key: 'ff', label: 'Fogo + fogo', a: 'fire', b: 'fire', emoji: '🔥 + 🔥' },
+      { key: 'ee', label: 'Terra + terra', a: 'earth', b: 'earth', emoji: '🪨 + 🪨' },
+      { key: 'fe', label: 'Fogo + terra', a: 'fire', b: 'earth', emoji: '🔥 + 🪨' },
+      { key: 'ef', label: 'Terra + fogo', a: 'earth', b: 'fire', emoji: '🪨 + 🔥' }
+    ].filter((p) => (p.a === p.b ? essences[p.a] >= 2 : essences[p.a] >= 1 && essences[p.b] >= 1));
+
+    panel.style.display = 'block';
+    panel.innerHTML = '<h3>Escolha duas essências</h3>' + (pairs.length
+      ? '<div class="craftPairs">' + pairs.map((p) => '<button type="button" class="choiceButton" data-recipe="' + p.key + '"><b>' + p.emoji + '</b>' + p.label + '</button>').join('') + '</div>'
+      : '<div>Você ainda não tem uma combinação disponível.</div>');
+    panel.querySelectorAll('[data-recipe]').forEach((b) => { b.onclick = () => showCardChoices(b.dataset.recipe); });
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function showCardChoices(key) {
+    const recipe = RECIPES[key];
+    if (!recipe) return;
+    const panel = document.getElementById('craftPanel');
+    panel.innerHTML = '<h3>Escolha uma carta</h3>'
+      + '<p style="font-size:12px;color:#c9b8a3;margin:0 0 9px">Na próxima etapa você escolhe qual carta do baralho ela vai substituir. As essências só são gastas ao confirmar.</p>'
+      + '<div class="cardChoices">'
+      + recipe.map((c) => '<button type="button" class="choiceButton" data-card="' + c.id + '"><b>' + c.name + '</b><small>' + (c.type === 'at' ? 'Ataque' : 'Movimento / defesa') + ' · ' + c.desc + '</small></button>').join('')
+      + '</div><button type="button" class="essenceAction" id="cancelCraft" style="margin-top:9px">Voltar</button>';
+    panel.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => pickReplace(key, b.dataset.card); });
+    document.getElementById('cancelCraft').onclick = openCraft;
+  }
+
+  function pickReplace(key, id) {
+    const info = CARD_INFO[id];
+    const t = info.type;
+    const panel = document.getElementById('craftPanel');
+    panel.innerHTML = '<h3>Substituir qual carta?</h3>'
+      + '<p style="font-size:12px;color:#c9b8a3;margin:0 0 9px"><b>' + info.name + '</b> entra no baralho de ' + (t === 'at' ? 'ataque' : 'movimento e defesa') + '. A carta escolhida sai do baralho, que mantém o mesmo tamanho.</p>'
+      + '<div class="cardChoices">'
+      + deckRows(t).map(([k, n]) => '<button type="button" class="choiceButton" data-out="' + k + '"><b>' + cardLabel(k) + (n > 1 ? ' ×' + n : '') + '</b><small>' + (BASIC_CARDS[k] ? 'Carta básica' : 'Carta conquistada') + '</small></button>').join('')
+      + '</div><button type="button" class="essenceAction" id="cancelCraft" style="margin-top:9px">Voltar</button>';
+    panel.querySelectorAll('[data-out]').forEach((b) => { b.onclick = () => chooseCard(key, id, b.dataset.out); });
+    document.getElementById('cancelCraft').onclick = () => showCardChoices(key);
+  }
+
+  function chooseCard(key, id, out) {
+    const pair = { ff: ['fire', 'fire'], ee: ['earth', 'earth'], fe: ['fire', 'earth'], ef: ['earth', 'fire'] }[key];
+    if (!pair || !RECIPES[key].some((c) => c.id === id)) return;
+    const { essences, deck } = getState();
+    const t = CARD_INFO[id].type;
+    if (!deck[t][out]) return;
+    if (pair[0] === pair[1]) {
+      if (essences[pair[0]] < 2) return;
+      essences[pair[0]] -= 2;
+    } else {
+      if (!essences[pair[0]] || !essences[pair[1]]) return;
+      essences[pair[0]]--;
+      essences[pair[1]]--;
+    }
+    deck[t][out]--;
+    deck[t][id] = (deck[t][id] || 0) + 1;
+    document.getElementById('craftPanel').style.display = 'none';
+    render();
+    document.getElementById('nodeInfo').innerHTML +=
+      '<div style="margin-top:7px;color:#d9b27c"><b>' + CARD_INFO[id].name + '</b> entrou no baralho no lugar de ' + cardLabel(out) + '.</div>';
+  }
+
+  function openDeck() {
+    const panel = document.getElementById('craftPanel');
+    panel.style.display = 'block';
+    const sec = (t, l) =>
+      '<h3>' + l + ' (' + deckRows(t).reduce((m, [, n]) => m + n, 0) + ')</h3><div>'
+      + deckRows(t).map(([k, n]) => '<span class="essenceCount" style="display:inline-block;margin:0 5px 5px 0">' + cardLabel(k) + (n > 1 ? ' ×' + n : '') + '</span>').join('')
+      + '</div>';
+    panel.innerHTML = sec('at', 'Ataque') + sec('mv', 'Movimento e defesa')
+      + '<button type="button" class="essenceAction" id="closeDeck" style="margin-top:6px">Fechar</button>';
+    document.getElementById('closeDeck').onclick = () => { panel.style.display = 'none'; };
+  }
+
+  function moveNode(id) {
+    if (!nodes[currentNode].links.includes(id)) return;
+    const again = visited.has(id) && id !== 0;
+    currentNode = id;
+    visited.add(id);
+    lastNote = '';
+    for (const x of nodes[id].links) revealed.add(x);
+
+    if (nodes[id].type === 'battle' && !completedBattles.has(id)) {
+      render();
+      onStartBattle(id);
+      return;
+    }
+    if (again && Math.random() < AMBUSH_CHANCE) {
+      lastNote = 'Uma criatura emboscou você ao voltar a esta câmara.';
+      render();
+      onStartBattle(id);
+      return;
+    }
+    if (nodes[id].type === 'exit') {
+      lastNote = 'Saída encontrada. Você pode retornar ao mapa da região pelo botão acima. Sair restaura sua vida (' + PLAYER_MAX_HP + ').';
+    }
+    render();
+  }
+
+  function init(opts) {
+    getState = opts.getState;
+    onLeaveZone = opts.onLeaveZone;
+    onStartBattle = opts.onStartBattle;
+
+    buildCave();
+    document.getElementById('craftButton').onclick = openCraft;
+    document.getElementById('deckButton').onclick = openDeck;
+    document.getElementById('leaveZone').onclick = onLeaveZone;
+  }
+
+  return { init, render, reset, markBattleCompleted, getNode };
+})();
+
+</script>
+  <script>
+window.RG = window.RG || {};
+
+// Núcleo do combate: estado compartilhado (G), helpers de grade, baralhos, status,
+// dano e fim de combate. Os demais arquivos de js/battle/ leem tudo daqui (RG.battle).
+
+RG.battle = (() => {
+  const { GRID_SIZE: N, FIRE_DMG, PLAYER_MAX_HP, PLAYER_ENERGY, ENEMY_ENERGY, MOVES, ATKS, OBS, ST } = RG.data;
+  const B = {};
+
+  // Estado persistente: start() limpa e repovoa esses objetos, então todos os módulos
+  // podem guardar a referência (G, FOES, ENEMY_CARDS, ctx) sem se preocupar com reatribuição.
+  const G = {};
+  const FOES = {};
+  const ENEMY_CARDS = {};
+  const ctx = { mountEl: null, onFinish: () => {}, biome: 'caldeira', uid: 0 };
+  const nextUid = () => ++ctx.uid;
+
+  const foeAvatar = (f) => (FOES[f.t] && FOES[f.t].svg) || (FOES[f.t] ? FOES[f.t].e : '?');
+
+  const PLAYER_SVG = '<svg class="unit-svg" viewBox="0 0 64 64" aria-label="Cultivador">'
+    + '<path d="M18 56 L22 31 Q32 26 42 31 L46 56 Z" fill="#efe2d2" stroke="#1e1511" stroke-width="3"/>'
+    + '<path d="M22 31 L32 42 L42 31 L45 56 L19 56 Z" fill="#a04934" stroke="#1e1511" stroke-width="2.5"/>'
+    + '<path d="M24 31 L32 41 L40 31" fill="none" stroke="#efe2d2" stroke-width="3.5"/>'
+    + '<rect x="20" y="42" width="24" height="5" rx="2" fill="#5e3824" stroke="#1e1511" stroke-width="2"/>'
+    + '<path d="M36 47 L42 57 L35 55 Z" fill="#d9a05b" stroke="#1e1511" stroke-width="1.8"/>'
+    + '<circle cx="32" cy="22" r="10" fill="#f0cfb0" stroke="#1e1511" stroke-width="3"/>'
+    + '<path d="M19 20 L22 12 L27 15 L32 7 L37 14 L43 11 L45 20 Q39 16 32 16 Q25 16 19 20 Z" fill="#231c1a" stroke="#120d0b" stroke-width="2.5" stroke-linejoin="round"/>'
+    + '<path d="M40 16 Q50 11 55 18 Q48 18 42 22 Z" fill="#a04934" stroke="#1e1511" stroke-width="2"/>'
+    + '<rect x="26" y="21" width="4" height="3" rx="1" fill="#1a1412"/>'
+    + '<rect x="34" y="21" width="4" height="3" rx="1" fill="#1a1412"/>'
+    + '</svg>';
+
+  // === Geometria em grade quadrada (6x6, 4 direções) ===
+
+  const ORTHO_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  const KING_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+  const inb = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+
+  const dd = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+  const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+  const orthoNeighbors = (pos) => ORTHO_DIRS.map(([dx, dy]) => ({ x: pos.x + dx, y: pos.y + dy })).filter((q) => inb(q.x, q.y));
+
+  const kingNeighbors = (pos) => KING_DIRS.map(([dx, dy]) => ({ x: pos.x + dx, y: pos.y + dy })).filter((q) => inb(q.x, q.y));
+
+  const isOrthoLine = (from, to) => (from.x === to.x || from.y === to.y) && !(from.x === to.x && from.y === to.y);
+
+  const area = (t, a) => (a ? [t, ...orthoNeighbors(t)] : [t]);
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const card = (k) => ({ k, u: nextUid() });
+
+  const sh = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+
+  const mk = (l) => ({ draw: sh([...l]), disc: [], hand: [] });
+
+  const expand = (c) => Object.entries(c).flatMap(([k, n]) => Array.from({ length: n }, () => k));
+
+  const stTxt = (st) => Object.entries(st || {}).filter(([, n]) => n > 0).map(([k, n]) => ST[k].i + n).join(' ');
+
+  const spd = (u, v) => Math.max(0, v - ((u.st && u.st.lento > 0) ? 1 : 0));
+
+  const nm = (e) => (FOES[e.t] ? FOES[e.t].n : OBS[e.t].n);
+
+  const obsAt = (x, y) => G.obs.some((o) => o.x === x && o.y === y && o.hp > 0);
+
+  const smokeAt = (x, y) => !!(G.smoke && G.smoke[x + ',' + y] > 0);
+
+  const effDmg = (u, d) => (d <= 0 ? 0 : Math.max(0, d - ((u && u.st && u.st.fraco > 0) ? 1 : 0)));
+
+  const effRange = (u, r) => ((u && u.st && u.st.cego > 0) ? Math.min(r || 1, 1) : (r || 1));
+
+  const blockerAt = (x, y) => obsAt(x, y) || G.foes.some((f) => f.x === x && f.y === y);
+
+  // === Baralhos ===
+
+  function fill(d, n) {
+    while (d.hand.length < n) {
+      if (!d.draw.length) {
+        if (!d.disc.length) break;
+        d.draw = sh([...d.disc]);
+        d.disc = [];
+      }
+      if (!d.draw.length) break;
+      d.hand.push(d.draw.pop());
+    }
+  }
+
+  function fillEnemy(f, n = 3) {
+    while (f.hand.length < n) {
+      if (!f.draw.length) {
+        if (!f.disc.length) break;
+        f.draw = sh([...f.disc]);
+        f.disc = [];
+      }
+      if (!f.draw.length) break;
+      f.hand.push(f.draw.pop());
+    }
+  }
+
+  function spendEnemy(f, c) {
+    f.hand = f.hand.filter((x) => x.uid !== c.uid);
+    f.disc.push(c);
+    f.cooldowns[c.id] = G.turn + 2;
+    f.en = Math.max(0, f.en - (c.c || 1));
+  }
+
+  function spend(type, c) {
+    if (c.u === 'walk') { G.walkUsed = true; return; }
+    const d = type === 'mv' ? G.mv : G.at;
+    d.hand = d.hand.filter((x) => x.u !== c.u);
+    d.disc.push(c);
+  }
+
+  // === Textos flutuantes, status, dano e fim de combate ===
+
+  function fx(x, y, txt, cls, flash) {
+    G.floats.push({ x, y, txt, cls });
+    if (flash) G.flash[x + ',' + y] = flash;
+    clearTimeout(G.fxT);
+    G.fxT = setTimeout(() => {
+      if (!ctx.mountEl) return;
+      G.floats = [];
+      G.flash = {};
+      B.render();
+    }, 900);
+  }
+
+  function addSt(u, st) {
+    for (const k in st) {
+      u.st[k] = (u.st[k] || 0) + st[k];
+      fx(u.x, u.y, ST[k].i, 'm');
+    }
+  }
+
+  function tick(u, who) {
+    const s = u.st;
+    if (s.envenenado > 0) {
+      u.hp -= s.envenenado;
+      fx(u.x, u.y, '-' + s.envenenado + '☠️', 'd');
+      G.log.push(who + ' sofre ' + s.envenenado + ' de veneno.');
+      s.envenenado--;
+    }
+    if (s.sangrando > 0) {
+      u.hp -= 1;
+      fx(u.x, u.y, '-1🩸', 'd');
+      G.log.push(who + ' sangra (-1).');
+      s.sangrando--;
+    }
+    if (s.lento > 0) s.lento--;
+    if (s.atordoado > 0) s.atordoado--;
+    if (s.cego > 0) s.cego--;
+    if (s.fraco > 0) s.fraco--;
+  }
+
+  function hurt(e, n) {
+    const isFoe = !!FOES[e.t];
+    const armor = isFoe ? (e.armor || 0) : 0;
+    const dmg = Math.max(0, n - armor);
+    e.hp -= dmg;
+    if (dmg > 0) fx(e.x, e.y, '-' + dmg, 'd', 'p');
+    else fx(e.x, e.y, armor > 0 ? '0🛡️' : '0', 'm');
+    return dmg;
+  }
+
+  function cleanObs() {
+    G.obs = G.obs.filter((o) => {
+      if (o.hp <= 0) {
+        G.log.push(OBS[o.t].n + ' destruída.');
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function endCheck() {
+    const deadOwners = new Set();
+    G.foes = G.foes.filter((f) => {
+      if (f.hp <= 0) {
+        deadOwners.add(f.u);
+        G.log.push(FOES[f.t].n + ' derrotado');
+        return false;
+      }
+      return true;
+    });
+    if (deadOwners.size) {
+      G.foes = G.foes.filter((f) => {
+        if (f.owner && deadOwners.has(f.owner)) {
+          fx(f.x, f.y, 'desmoronou', 'm');
+          G.log.push(FOES[f.t].n + ' cai junto com o invocador.');
+          return false;
+        }
+        return true;
+      });
+    }
+    if (G.p.hp <= 0) G.over = 'lose';
+    else if (!G.foes.length) G.over = 'win';
+    return !!G.over;
+  }
+
+  // === Fábricas ===
+  // Cria um inimigo (ou um elemental invocado, quando há `owner`) com o baralho já embaralhado.
+  function makeFoe(t, x, y, { hpBonus = 0, owner = null } = {}) {
+    const def = FOES[t];
+    const hp = def.hp + hpBonus;
+    const foe = {
+      t, x, y, hp, maxHp: hp, armor: def.armor || 0, u: nextUid(),
+      draw: sh((ENEMY_CARDS[t] || []).map((c) => ({ ...c, uid: nextUid() }))),
+      disc: [], hand: [], en: ENEMY_ENERGY.start, maxEn: ENEMY_ENERGY.max, cooldowns: {}, st: {}
+    };
+    if (owner) foe.owner = owner;
+    return foe;
+  }
+
+  function loadBiome(biome) {
+    ctx.biome = biome;
+    [FOES, ENEMY_CARDS].forEach((o) => Object.keys(o).forEach((k) => delete o[k]));
+    Object.assign(FOES, RG.enemies.buildFoesMap(biome));
+    Object.assign(ENEMY_CARDS, RG.enemies.buildEnemyCardsMap(biome));
+  }
+
+  function resetState(initial) {
+    Object.keys(G).forEach((k) => delete G[k]);
+    Object.assign(G, initial);
+  }
+
+  Object.assign(B, {
+    N, FIRE_DMG, PLAYER_MAX_HP, PLAYER_ENERGY, ENEMY_ENERGY, MOVES, ATKS, OBS, ST,
+    G, FOES, ENEMY_CARDS, ctx, nextUid, foeAvatar, PLAYER_SVG,
+    ORTHO_DIRS, KING_DIRS, inb, dd, cheb, orthoNeighbors, kingNeighbors, isOrthoLine, area, sleep,
+    card, sh, mk, expand, stTxt, spd, nm, obsAt, smokeAt, effDmg, effRange, blockerAt,
+    fill, fillEnemy, spendEnemy, spend, fx, addSt, tick, hurt, cleanObs, endCheck,
+    makeFoe, loadBiome, resetState
+  });
+  return B;
+})();
+
+</script>
+  <script>
+// Efeitos visuais do combate (camada sobreposta ao DOM, não some quando render() roda).
+(() => {
+  const B = RG.battle;
+  const { G, ctx, PLAYER_SVG, fill } = B;
+
+  function getVfxLayer() {
+    let layer = document.getElementById('battleVfx');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'battleVfx';
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+
+  function cellRect(x, y) {
+    if (!ctx.mountEl) return null;
+    const el = ctx.mountEl.querySelector('[data-x="' + x + '"][data-y="' + y + '"]');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, size: r.width };
+  }
+
+  function shakeGrid() {
+    if (!ctx.mountEl) return;
+    const grid = ctx.mountEl.querySelector('.grid');
+    if (!grid) return;
+    grid.classList.remove('shake');
+    void grid.offsetWidth;
+    grid.classList.add('shake');
+    setTimeout(() => grid.classList.remove('shake'), 300);
+  }
+
+  function spawnMoveTrail(emoji, points) {
+    if (!points || points.length < 2) return;
+    const layer = getVfxLayer();
+    // Deixa rastro em todas as casas anteriores ao destino final
+    points.slice(0, -1).forEach((pt, idx) => {
+      const pos = cellRect(pt.x, pt.y);
+      if (!pos) return;
+      const el = document.createElement('div');
+      el.className = 'vfx-node vfx-trail';
+      el.style.left = pos.cx + 'px';
+      el.style.top = pos.cy + 'px';
+      el.style.width = Math.round(pos.size) + 'px';
+      el.style.height = Math.round(pos.size) + 'px';
+      el.style.animationDelay = (idx * 55) + 'ms';
+      if (emoji && emoji.startsWith('<svg')) el.innerHTML = emoji; else el.textContent = emoji;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 480 + idx * 55);
+    });
+  }
+
+  function spawnVfx(kind, x, y, color) {
+    const pos = cellRect(x, y);
+    if (!pos) return;
+    const layer = getVfxLayer();
+    const el = document.createElement('div');
+    el.className = 'vfx-node vfx-' + kind;
+    el.style.left = pos.cx + 'px';
+    el.style.top = pos.cy + 'px';
+    const scale = kind === 'quake' ? 2.6 : kind === 'explosion' ? 1.35 : kind === 'smoke' ? 1.25 : kind === 'shield' ? 1.1 : kind === 'heal' ? 1.15 : 1.0;
+    const sz = Math.round(pos.size * scale);
+    el.style.width = sz + 'px';
+    el.style.height = sz + 'px';
+    if (color) el.style.setProperty('--vfx-c', color);
+
+    if (kind === 'slash') {
+      el.innerHTML = '<svg viewBox="0 0 64 64"><path d="M10 54 Q34 32 54 10" stroke="' + (color || '#7cf0ff') + '" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M14 50 Q34 32 50 14" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>';
+    } else if (kind === 'fire') {
+      el.textContent = '🔥';
+    }
+
+    layer.appendChild(el);
+    const ttl = kind === 'quake' ? 580 : kind === 'explosion' ? 540 : kind === 'smoke' ? 560 : (kind === 'fire' || kind === 'heal') ? 500 : 400;
+    setTimeout(() => el.remove(), ttl);
+  }
+
+  function spawnProjectile(kind, from, to, color) {
+    const a = cellRect(from.x, from.y);
+    const b = cellRect(to.x, to.y);
+    if (!a || !b) return;
+    const layer = getVfxLayer();
+    const el = document.createElement('div');
+    el.className = 'vfx-node vfx-proj ' + kind;
+    el.style.left = '0px';
+    el.style.top = '0px';
+    if (color) el.style.setProperty('--vfx-c', color);
+
+    if (kind === 'arrow') {
+      el.innerHTML = '<svg viewBox="0 0 36 14"><line x1="2" y1="7" x2="28" y2="7" stroke="#f5e6c8" stroke-width="2.5" stroke-linecap="round"/><polygon points="26,2 36,7 26,12" fill="#d9e4f5"/><line x1="2" y1="7" x2="8" y2="3" stroke="#ff6b57" stroke-width="2"/><line x1="2" y1="7" x2="8" y2="11" stroke="#ff6b57" stroke-width="2"/></svg>';
+    } else if (kind === 'rock') {
+      el.textContent = '🪨';
+    }
+
+    layer.appendChild(el);
+
+    if (kind === 'lob') {
+      const distPx = Math.hypot(b.cx - a.cx, b.cy - a.cy);
+      const arcH = Math.max(38, Math.min(92, distPx * 0.42));
+      const frames = [];
+      const steps = 8;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = a.cx + (b.cx - a.cx) * t;
+        const y = a.cy + (b.cy - a.cy) * t - 4 * arcH * t * (1 - t);
+        const sc = 0.8 + 0.55 * (4 * t * (1 - t));
+        frames.push({
+          transform: 'translate(' + x + 'px,' + y + 'px) translate(-50%,-50%) scale(' + sc.toFixed(2) + ')',
+          opacity: 1
+        });
+      }
+      if (el.animate) {
+        const anim = el.animate(frames, { duration: 310, easing: 'linear', fill: 'forwards' });
+        anim.onfinish = () => el.remove();
+      } else {
+        el.remove();
+      }
+      return;
+    }
+
+    const angle = Math.atan2(b.cy - a.cy, b.cx - a.cx) * 180 / Math.PI;
+    const dur = 240;
+    if (el.animate) {
+      const anim = el.animate([
+        { transform: 'translate(' + a.cx + 'px,' + a.cy + 'px) translate(-50%,-50%) rotate(' + angle + 'deg) scale(0.9)', opacity: 1 },
+        { transform: 'translate(' + b.cx + 'px,' + b.cy + 'px) translate(-50%,-50%) rotate(' + angle + 'deg) scale(1)', opacity: 1 }
+      ], { duration: dur, easing: 'ease-out', fill: 'forwards' });
+      anim.onfinish = () => el.remove();
+    } else {
+      el.remove();
+    }
+  }
+
+  // Pulo/Jato: o próprio boneco voa em arco (como o projétil de lob) da casa de origem até o destino.
+  function spawnJumpArc(from, to) {
+    const a = cellRect(from.x, from.y);
+    const b = cellRect(to.x, to.y);
+    if (!a || !b) return;
+    const layer = getVfxLayer();
+    const el = document.createElement('div');
+    el.className = 'vfx-node vfx-jumper';
+    el.style.left = '0px';
+    el.style.top = '0px';
+    el.style.width = Math.round(a.size) + 'px';
+    el.style.height = Math.round(a.size) + 'px';
+    el.innerHTML = PLAYER_SVG;
+    layer.appendChild(el);
+    if (!el.animate) { el.remove(); return; }
+
+    const distPx = Math.hypot(b.cx - a.cx, b.cy - a.cy);
+    const arcH = Math.max(46, Math.min(120, distPx * 0.5));
+    const duration = Math.round(Math.max(300, Math.min(480, 240 + distPx * 0.8)));
+    const steps = 10;
+    const frames = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = a.cx + (b.cx - a.cx) * t;
+      const y = a.cy + (b.cy - a.cy) * t - 4 * arcH * t * (1 - t);
+      const sc = 1 + 0.35 * (4 * t * (1 - t));
+      frames.push({
+        transform: 'translate(' + x + 'px,' + y + 'px) translate(-50%,-50%) scale(' + sc.toFixed(2) + ')',
+        opacity: 1
+      });
+    }
+
+    // Enquanto o boneco está no ar, a casa de destino não desenha o sprite parado.
+    G.jumpHide = true;
+    let landed = false;
+    const land = () => {
+      if (landed) return;
+      landed = true;
+      el.remove();
+      G.jumpHide = false;
+      spawnVfx('impact', to.x, to.y, '#d4b483');
+      B.render();
+    };
+    const anim = el.animate(frames, { duration, easing: 'linear', fill: 'forwards' });
+    anim.onfinish = land;
+    anim.oncancel = land;
+  }
+
+  function attackVfxProfile(name, meta) {
+    const n = (name || '').toLowerCase();
+    if (n.includes('erupção') || n.includes('explosão') || n.includes('bomba') || n.includes('carga')) {
+      return { hit: 'explosion', color: '#ff6b2b', shake: true };
+    }
+    if (n.includes('magma')) {
+      return { proj: 'magma', hit: 'fire', color: '#ff6b2b', shake: true };
+    }
+    if (n.includes('labareda')) {
+      return { proj: 'magma', hit: 'fire', color: '#ff8c42', shake: false };
+    }
+    if (n.includes('fumaça') || n.includes('nuvem')) {
+      return { hit: 'smoke', color: '#cbd5e1', shake: false };
+    }
+    if (n.includes('cura')) {
+      return { hit: 'heal', color: '#4cc582', shake: false };
+    }
+    if (n.includes('gás')) {
+      return { hit: 'impact', color: '#70e07b', shake: false };
+    }
+    if (n.includes('flecha') || n.includes('tiro') || n.includes('disparo') || meta?.line) {
+      return { proj: 'arrow', hit: 'impact', color: '#ffd166', shake: false };
+    }
+    if (n.includes('rocha') || n.includes('pedra')) {
+      return { proj: 'rock', hit: 'impact', color: '#d4b483', shake: true };
+    }
+    if (n.includes('corte') || n.includes('golpe') || n.includes('estocada') || n.includes('rasgar') || n.includes('estilhaç') || n.includes('chuva de flechas') || n.includes('punhalada') || n.includes('investida')) {
+      return { hit: 'slash', color: n.includes('rasgar') ? '#ff5d6c' : '#7cf0ff', shake: false };
+    }
+    if (n.includes('tremor')) {
+      return { hit: 'quake', color: '#e6b86a', shake: true, quake: true };
+    }
+    if (n.includes('esmagar')) {
+      return { hit: 'impact', color: '#f0b93c', shake: true };
+    }
+    return { hit: 'impact', color: '#ffd166', shake: false };
+  }
+
+  function playAttackVfx(name, from, tiles, meta) {
+    if (!tiles || !tiles.length) return;
+    const p = attackVfxProfile(name, meta);
+    const target = tiles[0];
+    const isLob = !!(meta && meta.lob);
+    if (p.quake) {
+      const origin = from || target;
+      spawnVfx('quake', origin.x, origin.y, p.color);
+      setTimeout(() => spawnVfx('quake', origin.x, origin.y, '#c99b59'), 110);
+      if (p.shake) shakeGrid();
+    } else if (isLob && from) {
+      spawnProjectile('lob', from, target, p.color);
+      setTimeout(() => {
+        tiles.forEach((t) => spawnVfx(p.hit, t.x, t.y, p.color));
+        if (p.shake) shakeGrid();
+      }, 295);
+    } else if (p.proj && from) {
+      spawnProjectile(p.proj, from, target, p.color);
+      setTimeout(() => {
+        tiles.forEach((t) => spawnVfx(p.hit, t.x, t.y, p.color));
+        if (p.shake) shakeGrid();
+      }, 210);
+    } else {
+      tiles.forEach((t) => spawnVfx(p.hit, t.x, t.y, p.color));
+      if (p.shake) shakeGrid();
+    }
+  }
+
+  Object.assign(B, { getVfxLayer, cellRect, shakeGrid, spawnMoveTrail, spawnVfx, spawnProjectile, spawnJumpArc, attackVfxProfile, playAttackVfx });
+})();
+
+</script>
+  <script>
+// Terreno, caminhos, linha de visão, fogo/fumaça, empurrões e áreas de ataque.
+(() => {
+  const B = RG.battle;
+  const { N, FIRE_DMG, MOVES, G, nextUid, inb, dd, orthoNeighbors, kingNeighbors, isOrthoLine, area, nm, obsAt, smokeAt, blockerAt, addSt, hurt } = B;
+
+  function igniteTiles(ts) {
+    ts.forEach((t) => {
+      if (inb(t.x, t.y) && !obsAt(t.x, t.y)) G.fire[t.x + ',' + t.y] = 3;
+    });
+  }
+
+  function smokeTiles(ts) {
+    ts.forEach((t) => {
+      if (inb(t.x, t.y) && !obsAt(t.x, t.y)) {
+        G.smoke[t.x + ',' + t.y] = 2;
+        B.spawnVfx('smoke', t.x, t.y, '#cbd5e1');
+      }
+    });
+  }
+
+  function smokeMove(u, path, who) {
+    const visited = path || [];
+    for (const t of visited) {
+      if (smokeAt(t.x, t.y)) {
+        addSt(u, { cego: 1 });
+        G.log.push((who || nm(u)) + ' entra na fumaça e fica cego.');
+        break;
+      }
+    }
+  }
+
+  function smokeEndTurn(u, who) {
+    if (u.hp <= 0) return;
+    if (smokeAt(u.x, u.y)) {
+      addSt(u, { cego: 1 });
+      G.log.push((who || nm(u)) + ' termina o turno na fumaça e fica cego.');
+    }
+  }
+
+  function stepPath(x0, y0, x1, y1) {
+    const r = [];
+    let x = x0;
+    let y = y0;
+    while (x !== x1) { x += Math.sign(x1 - x); r.push({ x, y }); }
+    while (y !== y1) { y += Math.sign(y1 - y); r.push({ x, y }); }
+    return r;
+  }
+
+  function findMovePath(from, to, maxDist, opts) {
+    if (from.x === to.x && from.y === to.y) return [];
+    const ignoreId = opts && opts.ignoreId;
+    const isEnemy = !!(opts && opts.isEnemy);
+    const useKing = !!(opts && opts.king);
+    const blocked = (x, y) => {
+      if (!inb(x, y)) return true;
+      if (obsAt(x, y)) return true;
+      if (G.foes.some((f) => f.hp > 0 && f.u !== ignoreId && f.x === x && f.y === y)) return true;
+      if (isEnemy && G.p.x === x && G.p.y === y) return true;
+      return false;
+    };
+    if (blocked(to.x, to.y)) return null;
+    const q = [{ x: from.x, y: from.y, path: [] }];
+    const seen = new Set([from.x + ',' + from.y]);
+    while (q.length) {
+      const cur = q.shift();
+      if (cur.path.length >= maxDist) continue;
+      for (const nb of (useKing ? kingNeighbors(cur) : orthoNeighbors(cur))) {
+        const nx = nb.x;
+        const ny = nb.y;
+        const key = nx + ',' + ny;
+        if (seen.has(key) || blocked(nx, ny)) continue;
+        seen.add(key);
+        const np = [...cur.path, { x: nx, y: ny }];
+        if (nx === to.x && ny === to.y) return np;
+        q.push({ x: nx, y: ny, path: np });
+      }
+    }
+    return null;
+  }
+
+  function burnMove(e, path, who) {
+    const label = who || nm(e);
+    const visited = path || [];
+    for (const t of visited) {
+      if (G.fire[t.x + ',' + t.y]) {
+        hurt(e, FIRE_DMG);
+        B.spawnVfx('fire', t.x, t.y, '#ff6b2b');
+        G.log.push(label + ' entra no fogo (-' + FIRE_DMG + ').');
+        break; // Dano único ao entrar/atravessar fogo neste movimento
+      }
+    }
+  }
+
+  function burnEndTurn(u, who) {
+    if (u.hp <= 0) return;
+    const key = u.x + ',' + u.y;
+    if (G.fire[key]) {
+      hurt(u, FIRE_DMG);
+      B.spawnVfx('fire', u.x, u.y, '#ff6b2b');
+      G.log.push((who || nm(u)) + ' termina o turno no fogo (-' + FIRE_DMG + ').');
+    }
+  }
+
+  function trailFrom(x0, y0) {
+    igniteTiles([{ x: x0, y: y0 }, ...stepPath(x0, y0, G.p.x, G.p.y).slice(0, -1)]);
+  }
+
+  function placeMuralhaAt(tx, ty, cancelAttack = false) {
+    if (!inb(tx, ty) || obsAt(tx, ty) || (G.p.x === tx && G.p.y === ty)) return false;
+    const ax = tx - G.p.x;
+    const ay = ty - G.p.y;
+    let dx = 0;
+    let dy = 0;
+    if (Math.abs(ax) >= Math.abs(ay)) dx = Math.sign(ax);
+    else dy = Math.sign(ay);
+
+    const foe = G.foes.find((f) => f.hp > 0 && f.x === tx && f.y === ty);
+    if (foe) {
+      const free = (x, y) => inb(x, y) && !blockerAt(x, y) && !(G.p.x === x && G.p.y === y) && !(x === tx && y === ty);
+      let to = (dx || dy) && free(tx + dx, ty + dy) ? { x: tx + dx, y: ty + dy } : null;
+      if (!to) {
+        let best = 1e9;
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (!free(x, y)) continue;
+            const dist = dd({ x, y }, { x: tx, y: ty });
+            if (dist < best) { best = dist; to = { x, y }; }
+          }
+        }
+      }
+      if (!to) return false;
+      foe.x = to.x;
+      foe.y = to.y;
+      if (G.fire[to.x + ',' + to.y]) {
+        hurt(foe, FIRE_DMG);
+        B.spawnVfx('fire', to.x, to.y, '#ff6b2b');
+      }
+      if (cancelAttack) {
+        G.attacks = G.attacks.filter((q) => q.foe !== foe.u);
+      }
+      G.log.push(nm(foe) + ' é lançado para longe pela Muralha' + (cancelAttack ? ' e perde o ataque.' : '.'));
+    }
+
+    G.obs.push({ t: 'pedra', x: tx, y: ty, hp: MOVES.muralha.rockHp, u: nextUid() });
+    delete G.fire[tx + ',' + ty];
+    delete G.smoke[tx + ',' + ty];
+    B.spawnVfx('impact', tx, ty, '#b8a57a');
+    return true;
+  }
+
+  function barrierRock() {
+    const a = G.attacks[0];
+    const src = a && G.foes.find((f) => f.u === a.foe);
+    if (!src) return;
+    const ax = src.x - G.p.x;
+    const ay = src.y - G.p.y;
+    let dx = 0;
+    let dy = 0;
+    if (Math.abs(ax) >= Math.abs(ay)) dx = Math.sign(ax);
+    else dy = Math.sign(ay);
+    const tx = G.p.x + dx;
+    const ty = G.p.y + dy;
+    if ((!dx && !dy) || !inb(tx, ty) || obsAt(tx, ty)) return;
+    if (placeMuralhaAt(tx, ty, true)) {
+      G.log.push('Uma pedra surge à sua frente.');
+    }
+  }
+
+  function pushEnt(e, dx, dy, n) {
+    for (let i = 0; i < n; i++) {
+      const x = e.x + dx;
+      const y = e.y + dy;
+      if (!inb(x, y) || (G.p.x === x && G.p.y === y)) break;
+      const b = G.foes.find((f) => f !== e && f.hp > 0 && f.x === x && f.y === y)
+        || G.obs.find((o) => o !== e && o.hp > 0 && o.x === x && o.y === y);
+      if (b) {
+        hurt(e, 2);
+        hurt(b, 2);
+        G.log.push(nm(e) + ' bate em ' + nm(b) + ' (-2 em ambos).');
+        break;
+      }
+      e.x = x;
+      e.y = y;
+      if (G.fire[x + ',' + y]) {
+        hurt(e, FIRE_DMG);
+        B.spawnVfx('fire', x, y, '#ff6b2b');
+        G.log.push(nm(e) + ' é jogado no fogo (-' + FIRE_DMG + ').');
+      }
+    }
+  }
+
+  function lineTiles(from, to) {
+    if (!isOrthoLine(from, to)) return [];
+    const out = [];
+    let x = from.x;
+    let y = from.y;
+    while (x !== to.x || y !== to.y) {
+      x += Math.sign(to.x - x);
+      y += Math.sign(to.y - y);
+      if (inb(x, y)) out.push({ x, y });
+    }
+    return out;
+  }
+
+  function firstObsBetween(from, to) {
+    if (from.x !== to.x && from.y !== to.y) {
+      const o1 = G.obs.find((o) => o.hp > 0 && o.x === to.x && o.y === from.y);
+      const o2 = G.obs.find((o) => o.hp > 0 && o.x === from.x && o.y === to.y);
+      return (o1 && o2) ? o1 : null;
+    }
+    const dx = Math.sign(to.x - from.x);
+    const dy = Math.sign(to.y - from.y);
+    let x = from.x + dx;
+    let y = from.y + dy;
+    while (x !== to.x || y !== to.y) {
+      const ob = G.obs.find((o) => o.hp > 0 && o.x === x && o.y === y);
+      if (ob) return ob;
+      x += dx;
+      y += dy;
+    }
+    return null;
+  }
+
+  function hasLineOfSight(from, to, ignoreId = null) {
+    if (from.x !== to.x && from.y !== to.y) {
+      const clear1 = !obsAt(to.x, from.y) && !smokeAt(to.x, from.y);
+      const clear2 = !obsAt(from.x, to.y) && !smokeAt(from.x, to.y);
+      return clear1 || clear2;
+    }
+    const dx = Math.sign(to.x - from.x);
+    const dy = Math.sign(to.y - from.y);
+    let x = from.x + dx;
+    let y = from.y + dy;
+    while (x !== to.x || y !== to.y) {
+      if (G.foes.some((f) => f.u !== ignoreId && f.x === x && f.y === y) || (G.p.x === x && G.p.y === y) || obsAt(x, y) || smokeAt(x, y)) {
+        return false;
+      }
+      x += dx;
+      y += dy;
+    }
+    return true;
+  }
+
+  function atkTiles(d, x, y) {
+    if (d.shape === 'cone') {
+      const dx = Math.sign(x - G.p.x);
+      const dy = Math.sign(y - G.p.y);
+      if (!dx && !dy) return { tiles: [], path: [] };
+      const front = { x: G.p.x + dx, y: G.p.y + dy };
+      if (!inb(front.x, front.y)) return { tiles: [], path: [] };
+      if (obsAt(front.x, front.y)) {
+        return { tiles: [front], path: [] };
+      }
+      const back = [
+        { x: front.x + dx - dy, y: front.y + dy + dx },
+        { x: front.x + dx, y: front.y + dy },
+        { x: front.x + dx + dy, y: front.y + dy - dx }
+      ].filter((q) => inb(q.x, q.y));
+      return { tiles: [front, ...back], path: [] };
+    }
+    if (!d.line) return { tiles: area({ x, y }, d.a), path: [] };
+    const path = lineTiles(G.p, { x, y });
+    if (!path.length) return { tiles: [], path: [] };
+    let e = path.findIndex((t) => blockerAt(t.x, t.y));
+    if (e < 0) e = path.length - 1;
+    const tip = path[e];
+    if (d.shape === 'T' && e === 2) {
+      const dx = Math.sign(x - G.p.x);
+      const dy = Math.sign(y - G.p.y);
+      const tTiles = [
+        tip,
+        { x: tip.x - dy, y: tip.y + dx },
+        { x: tip.x + dy, y: tip.y - dx }
+      ].filter((q) => inb(q.x, q.y));
+      return { tiles: tTiles, path: path.slice(0, e) };
+    }
+    return { tiles: [tip], path: path.slice(0, e) };
+  }
+
+  function bfsDistMap(target, ignoreId) {
+    const dist = {};
+    const queue = [{ x: target.x, y: target.y, d: 0 }];
+    dist[target.x + ',' + target.y] = 0;
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const nb of kingNeighbors(cur)) {
+        const key = nb.x + ',' + nb.y;
+        if (dist[key] !== undefined) continue;
+        if (obsAt(nb.x, nb.y)) continue;
+        if (G.foes.some((o) => o.hp > 0 && o.u !== ignoreId && o.x === nb.x && o.y === nb.y)) continue;
+        dist[key] = cur.d + 1;
+        queue.push({ x: nb.x, y: nb.y, d: cur.d + 1 });
+      }
+    }
+    return dist;
+  }
+
+  Object.assign(B, { igniteTiles, smokeTiles, smokeMove, smokeEndTurn, stepPath, findMovePath, burnMove, burnEndTurn, trailFrom, placeMuralhaAt, barrierRock, pushEnt, lineTiles, firstObsBetween, hasLineOfSight, atkTiles, bfsDistMap });
+})();
+
+</script>
+  <script>
+// Turno do jogador: seleção de cartas, Energizar, reciclar, movimento e ataque.
+(() => {
+  const B = RG.battle;
+  const { MOVES, ATKS, G, PLAYER_SVG, inb, dd, cheb, isOrthoLine, obsAt, effDmg, effRange, blockerAt, spend, endCheck } = B;
+
+  const ENERGIZE_COST = 1;
+  const defsOf = (type) => (type === 'mv' ? MOVES : ATKS);
+
+  // === Energizar ===
+  // +1 de energia na carta. Ataque: +1 de dano. Movimento no seu turno: +1 de distância
+  // (inclui Andar). Movimento em reação: +1 de velocidade.
+  const canEnergize = (type, d, phase) => {
+    if (type === 'at') return phase === 'player';
+    if (phase === 'reaction') return !!d.v;
+    return phase === 'player' && d.r !== undefined && (d.kind !== 'barrier' || !!d.rock);
+  };
+
+  function applyEnergize(type, d, phase) {
+    if (!canEnergize(type, d, phase)) return d;
+    if (type === 'at') return { ...d, c: d.c + ENERGIZE_COST, d: d.d + 1 };
+    if (phase === 'reaction') return { ...d, c: d.c + ENERGIZE_COST, v: d.v + 1 };
+    return { ...d, c: d.c + ENERGIZE_COST, r: d.r + 1 };
+  }
+
+  // Definição da carta selecionada (ou da esquiva em preparo), já com Energizar aplicado.
+  function selDef(s = G.sel || G.reactionMove) {
+    if (!s) return null;
+    const base = defsOf(s.type)[s.k];
+    return s.en ? applyEnergize(s.type, base, G.phase) : base;
+  }
+
+  function toggleEnergize() {
+    const s = G.reactionMove || G.sel;
+    if (!s || G.busy || G.over) return;
+    const base = defsOf(s.type)[s.k];
+    if (!canEnergize(s.type, base, G.phase)) return;
+    if (!s.en && base.c + ENERGIZE_COST > G.en) return;
+    s.en = !s.en;
+    B.render();
+  }
+
+  const mvFind = (u) => (u === 'walk' ? (G.walkUsed ? null : { k: 'andar', u: 'walk' }) : G.mv.hand.find((c) => c.u === u));
+
+  // Reciclar: 1x por rodada (no seu turno ou na reação), a carta sai da batalha e rende +1 de energia.
+  function recycleCard(type, u) {
+    const canAct = G.phase === 'player' || (G.phase === 'reaction' && G.attacks.length > 0);
+    if (G.busy || G.over || !canAct || G.recycledThisTurn || G.en >= G.max) return;
+    const d = type === 'mv' ? G.mv : G.at;
+    const c = d.hand.find((x) => x.u === u);
+    if (!c) return;
+    d.hand = d.hand.filter((x) => x.u !== u);
+    G.en = Math.min(G.max, G.en + 1);
+    G.recycledThisTurn = true;
+    if (G.sel && G.sel.u === u) { G.sel = null; G.aim = null; }
+    if (G.reactionMove && G.reactionMove.u === u) G.reactionMove = null;
+    G.log.push('Você reciclou ' + (type === 'mv' ? MOVES[c.k].n : ATKS[c.k].n) + ': +1 energia. A carta foi removida desta batalha.');
+    B.render();
+  }
+
+  const validMv = (x, y, d, from = G.p) => {
+    if (!inb(x, y)) return false;
+    if (d.rock) {
+      if (obsAt(x, y) || (from.x === x && from.y === y)) return false;
+      const dist = dd({ x, y }, from);
+      return dist >= 1 && dist <= d.r;
+    }
+    if (blockerAt(x, y)) return false;
+    const dist = d.king ? cheb({ x, y }, from) : dd({ x, y }, from);
+    if (dist < 1 || dist > d.r) return false;
+    if (d.jump) return true;
+    return !!B.findMovePath(from, { x, y }, d.r, { king: !!d.king });
+  };
+
+  const validAt = (x, y, d) => {
+    const n = dd({ x, y }, G.p);
+    const maxR = effRange(G.p, d.r);
+    if (!inb(x, y) || n < (d.self ? 0 : 1) || n > maxR) return false;
+    if (d.line) return isOrthoLine(G.p, { x, y });
+    if (!d.lob && n > 1 && !B.hasLineOfSight(G.p, { x, y })) return false;
+    return true;
+  };
+
+  // Executa o deslocamento do jogador (andar, correr, pular...). Pulos fazem arco; o resto deixa rastro.
+  function movePlayer(d, to) {
+    const ox = G.p.x;
+    const oy = G.p.y;
+    const airborne = !!(d.jump || d.air);
+    const path = airborne ? [to] : (B.findMovePath({ x: ox, y: oy }, to, d.r, { king: !!d.king }) || [to]);
+    if (airborne) B.spawnJumpArc({ x: ox, y: oy }, to);
+    else B.spawnMoveTrail(PLAYER_SVG, [{ x: ox, y: oy }, ...path]);
+    G.p.x = to.x;
+    G.p.y = to.y;
+    if (!airborne) {
+      B.burnMove(G.p, path, 'Você');
+      B.smokeMove(G.p, path, 'Você');
+    }
+    if (d.trail) B.trailFrom(ox, oy);
+  }
+
+  function pick(type, u) {
+    if (G.busy || G.over || G.phase === 'enemyResponse') return;
+    if (G.phase === 'reaction' && type !== 'mv') return;
+    if (G.phase === 'reaction' && G.attacks && !mvFind(u)) return;
+    if (G.phase !== 'player' && G.phase !== 'reaction') return;
+    if (G.sel && G.sel.u === u) { G.sel = null; G.aim = null; return B.render(); }
+    if (G.phase === 'reaction') G.reactionMove = null;
+    const deck = type === 'mv' ? G.mv : G.at;
+    const c = (type === 'mv' && u === 'walk') ? mvFind('walk') : deck.hand.find((x) => x.u === u);
+    if (!c) return;
+    const d = defsOf(type)[c.k];
+    if (d.c > G.en) return;
+    if (d.kind === 'barrier' && !d.rock && G.phase !== 'reaction') return;
+    if (G.phase === 'reaction' && d.kind !== 'barrier' && !d.v) return;
+    G.aim = null;
+    G.sel = { type, u, k: c.k, en: false };
+    B.render();
+  }
+
+  function tap(x, y) {
+    if (G.busy || G.over || !G.sel) return;
+    const s = G.sel;
+    const c = s.type === 'mv' ? mvFind(s.u) : G.at.hand.find((q) => q.u === s.u);
+    if (!c) return;
+    const d = selDef(s);
+    if (d.c > G.en) return;
+    if (s.type === 'mv') {
+      if (G.phase === 'reaction' && d.kind === 'barrier') return;
+      if (G.phase === 'reaction') {
+        if (!validMv(x, y, d)) return;
+        G.reactionMove = { type: 'mv', u: c.u, k: c.k, en: s.en, x, y };
+        G.sel = null;
+        G.log.push('Esquiva preparada: ' + d.n + (s.en ? ' ⚡' : '') + '. Confirme para resolver os ataques.');
+        B.render();
+        return;
+      }
+      if (G.phase !== 'player' || !validMv(x, y, d)) return;
+      if (d.rock) {
+        if (!B.placeMuralhaAt(x, y, false)) return;
+        G.en -= d.c;
+        spend('mv', c);
+        G.log.push('Você ergue uma pedra com ' + d.n + (s.en ? ' ⚡' : '') + '.');
+        G.sel = null;
+        endCheck();
+        B.render();
+        return;
+      }
+      G.en -= d.c;
+      spend('mv', c);
+      movePlayer(d, { x, y });
+      G.log.push('Você usou ' + d.n + (s.en ? ' ⚡' : '') + '.');
+      G.sel = null;
+      endCheck();
+      B.render();
+      return;
+    }
+    if (G.phase !== 'player' || !validAt(x, y, d)) return;
+    G.aim = { x, y };
+    B.render();
+  }
+
+  function confirmAttack() {
+    if (G.busy || G.over || G.phase !== 'player' || !G.sel || G.sel.type !== 'at' || !G.aim) return;
+    const s = G.sel;
+    const c = G.at.hand.find((q) => q.u === s.u);
+    if (!c) return;
+    const d = selDef(s);
+    const { x, y } = G.aim;
+    if (d.c > G.en || !validAt(x, y, d)) return;
+
+    G.aim = null;
+    G.en -= d.c;
+    spend('at', c);
+    G.sel = null;
+    const { tiles, path } = B.atkTiles(d, x, y);
+    if (d.fire) B.igniteTiles([...path, ...tiles]);
+
+    const victims = G.foes.filter((f) => tiles.some((t) => t.x === f.x && t.y === f.y));
+    const hitObs = G.obs.filter((o) => tiles.some((t) => t.x === o.x && t.y === o.y));
+    if (!victims.length && !hitObs.length) {
+      G.log.push(d.n + ' errou.');
+      B.render();
+      return;
+    }
+    B.playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, tiles, { line: !!d.line && d.shape !== 'cone', lob: !!d.lob });
+    G.pendingPlayerAttack = {
+      name: d.n, damage: effDmg(G.p, d.d), speed: d.v, tiles, path,
+      line: !!d.line && d.shape !== 'cone', from: { x: G.p.x, y: G.p.y }, aimEnd: { x, y },
+      center: tiles[0], st: d.st, push: d.push, pull: d.pull, brk: d.brk,
+      obs: hitObs.map((o) => o.u), victims: victims.map((f) => f.u)
+    };
+    G.phase = 'enemyResponse';
+    G.busy = true;
+    G.log.push('Você anuncia ' + d.n + (s.en ? ' ⚡' : '') + (victims.length ? '. ' + victims.length + ' inimigo(s) podem reagir.' : '.'));
+    B.render();
+    setTimeout(B.resolvePlayerAttack, 350);
+  }
+
+  function endTurn() {
+    if (G.phase !== 'player' || G.busy || G.over || G.sel) return;
+    B.burnEndTurn(G.p, 'Você');
+    B.smokeEndTurn(G.p, 'Você');
+    if (endCheck()) { B.render(); return; }
+    B.beginEnemyTurn();
+  }
+
+  Object.assign(B, { mvFind, canEnergize, applyEnergize, selDef, toggleEnergize, recycleCard, validMv, validAt, movePlayer, pick, tap, confirmAttack, endTurn });
+})();
+
+</script>
+  <script>
+// Fase de reação do jogador: esquivas encadeadas, defesas e resolução dos ataques inimigos.
+(() => {
+  const B = RG.battle;
+  const { MOVES, OBS, G, FOES, spd, spend, fx, addSt, hurt, cleanObs, endCheck } = B;
+
+  // Onde o jogador está quando o golpe `a` cai. Os movimentos encadeados acontecem em ordem:
+  // só valem os que são rápidos o bastante (V >= velocidade do ataque); o primeiro lento
+  // interrompe a cadeia e o jogador ainda está no ponto anterior quando o golpe chega.
+  // `pending` é a esquiva em preparo (ainda não confirmada), usada só na prévia.
+  function posAtImpact(a, pending) {
+    let pos = G.reactionStart || { x: G.p.x, y: G.p.y };
+    const chain = pending ? [...G.reactionMoves, pending] : G.reactionMoves;
+    for (const m of chain) {
+      if (m.v < a.v) break;
+      pos = m.to;
+    }
+    return pos;
+  }
+
+  function resetReaction() {
+    G.reactionGuard = 0;
+    G.counterPower = 0;
+    G.reactionMoves = [];
+    G.reactionStart = null;
+    G.reactionMove = null;
+    G.reaction = null;
+    G.attacks = [];
+  }
+
+  function applyHitToPlayer(attack, state, reason) {
+    const source = G.foes.find((f) => f.u === attack.foe);
+    const absorbed = Math.min(state.shield, attack.d);
+    state.shield -= absorbed;
+    const dmg = attack.d - absorbed;
+    G.p.hp -= dmg;
+    state.total += dmg;
+    state.hits++;
+    if (attack.st) {
+      if (dmg > 0) addSt(G.p, attack.st);
+      else {
+        const through = {};
+        if (attack.st.envenenado > 0) through.envenenado = attack.st.envenenado;
+        if (attack.st.cego > 0) through.cego = attack.st.cego;
+        if (Object.keys(through).length) addSt(G.p, through);
+      }
+    }
+    const isMelee = !attack.line && !attack.lob && (attack.r || 1) <= 1;
+    if (state.counter > 0 && source && isMelee) {
+      source.hp -= state.counter;
+      G.log.push('Contra-ataque devolve ' + state.counter + ' de dano.');
+    }
+    G.log.push(attack.name + ' ' + reason + ' (-' + dmg + (absorbed ? ' · barreira absorveu ' + absorbed : '') + ').');
+  }
+
+  function resolveEnemyHit() {
+    if (G.phase !== 'reaction' || !G.attacks.length) return;
+    const attacks = G.attacks.slice();
+    const state = { hits: 0, total: 0, shield: G.reactionGuard, counter: G.counterPower };
+
+    attacks.forEach((a) => {
+      const src = G.foes.find((f) => f.u === a.foe);
+      const pos = posAtImpact(a);
+      const tooSlow = G.reactionMoves.some((m) => m.v < a.v);
+      B.playAttackVfx(a.name, src ? { x: src.x, y: src.y } : null, a.line && a.path.length ? [a.path[a.path.length - 1]] : a.tiles, { line: !!a.line, lob: !!a.lob });
+      if (a.line) {
+        const first = a.path.find((t) =>
+          G.foes.some((f) => f.hp > 0 && f.u !== a.foe && f.x === t.x && f.y === t.y)
+          || (pos.x === t.x && pos.y === t.y)
+          || G.obs.some((o) => o.hp > 0 && o.x === t.x && o.y === t.y)
+        );
+        if (first) {
+          const foe = G.foes.find((f) => f.hp > 0 && f.u !== a.foe && f.x === first.x && f.y === first.y);
+          const playerHit = pos.x === first.x && pos.y === first.y;
+          const obs = G.obs.find((o) => o.hp > 0 && o.x === first.x && o.y === first.y);
+          if (playerHit) {
+            applyHitToPlayer(a, state, tooSlow ? 'alcança você antes de concluir a esquiva' : 'acerta você no trajeto');
+          } else if (foe) {
+            hurt(foe, a.d);
+            G.log.push(a.name + ' atinge ' + FOES[foe.t].n + ' no trajeto (-' + a.d + ').');
+          } else if (obs) {
+            hurt(obs, a.d);
+            G.log.push(a.name + ' atinge ' + OBS[obs.t].n + ' no trajeto (-' + a.d + ').');
+          }
+        } else {
+          G.log.push('O projétil de ' + a.name + ' não encontrou um alvo no trajeto.');
+        }
+      } else {
+        if (a.fire) B.igniteTiles(a.tiles);
+        if (a.smoke) B.smokeTiles(a.tiles);
+        const blkObs = (!a.lob && (a.r || 1) > 1 && src) ? B.firstObsBetween(src, pos) : null;
+        if (blkObs) {
+          const odmg = hurt(blkObs, a.d);
+          a._blockedObs = blkObs.u;
+          G.log.push(a.name + ' é bloqueado por ' + OBS[blkObs.t].n + ' (-' + odmg + ').');
+        } else if (a.tiles.some((t) => t.x === pos.x && t.y === pos.y)) {
+          applyHitToPlayer(a, state, tooSlow ? 'alcança você antes de concluir a esquiva' : 'acerta você');
+        } else {
+          G.log.push('Você evitou o ataque de ' + a.name + '.');
+        }
+
+        G.foes
+          .filter((f) => f.hp > 0 && f.u !== a.foe && a.tiles.some((t) => t.x === f.x && t.y === f.y))
+          .forEach((f) => {
+            const fdmg = hurt(f, a.d);
+            if (a.st) addSt(f, a.st);
+            G.log.push(a.name + ' também atinge ' + FOES[f.t].n + ' (-' + fdmg + ').');
+          });
+      }
+    });
+
+    attacks.forEach((a) => {
+      if (a.d <= 0) return;
+      G.obs
+        .filter((o) => o.hp > 0 && o.u !== a._blockedObs && a.tiles.some((t) => t.x === o.x && t.y === o.y))
+        .forEach((o) => hurt(o, a.d));
+    });
+    cleanObs();
+    fx(G.p.x, G.p.y, state.total > 0 ? '-' + state.total : (state.hits ? 'absorvido' : 'esquivou'), state.total > 0 ? 'd' : 'g', state.total > 0 ? 'e' : null);
+
+    resetReaction();
+    if (!state.hits) G.log.push('Você escapou de todos os ataques.');
+    B.finishEnemyTurn();
+  }
+
+  function confirmReactionMove() {
+    if (G.phase !== 'reaction' || !G.reactionMove) return;
+    const pending = G.reactionMove;
+    const c = B.mvFind(pending.u);
+    if (!c) return;
+    const d = B.selDef(pending);
+    if (d.c > G.en || !B.validMv(pending.x, pending.y, d)) return;
+    G.en -= d.c;
+    spend('mv', c);
+    B.movePlayer(d, { x: pending.x, y: pending.y });
+    const mvSpd = spd(G.p, d.v);
+    G.reactionMoves.push({ to: { x: pending.x, y: pending.y }, v: mvSpd });
+    const tag = pending.en ? ' ⚡' : '';
+    if (d.block > 0) {
+      G.reactionGuard += d.block;
+      G.log.push('Você encadeou ' + d.n + tag + ' (V-' + mvSpd + ' · +D-' + d.block + ' · escudo D-' + G.reactionGuard + ').');
+    } else {
+      G.log.push('Você encadeou ' + d.n + tag + ' (V-' + mvSpd + ').');
+    }
+    G.reactionMove = null;
+    G.sel = null;
+    endCheck();
+    B.render();
+  }
+
+  // "Resolver ataques": os golpes caem agora. A cadeia de esquivas já feita (G.reactionMoves) é mantida,
+  // porque é ela que decide, golpe a golpe, onde o jogador estava quando cada um chegou.
+  function acceptHit() {
+    if (G.phase !== 'reaction' || !G.attacks.length) return;
+    G.sel = null;
+    G.reactionMove = null;
+    resolveEnemyHit();
+  }
+
+  function confirmBarrier() {
+    if (G.phase !== 'reaction' || !G.attacks.length || !G.sel || MOVES[G.sel.k].kind !== 'barrier') return;
+    const c = G.mv.hand.find((x) => x.u === G.sel.u);
+    const d = MOVES[G.sel.k];
+    if (!c || G.en < d.c) return;
+    G.en -= d.c;
+    spend('mv', c);
+    G.reactionMove = null;
+    G.sel = null;
+    G.reactionGuard += d.block || 0;
+    if (d.counter) G.counterPower += d.block || 0;
+    B.spawnVfx('shield', G.p.x, G.p.y, d.counter ? '#ff9f43' : '#6a9bff');
+    if (d.rock) B.barrierRock();
+    G.log.push('Você usou ' + d.n + (d.rock ? ': ergue uma pedra.' : ' (escudo total: D-' + G.reactionGuard + ').') + (d.counter ? ' Devolve dano corpo a corpo.' : ''));
+    if (!G.attacks.length) {
+      resetReaction();
+      B.render();
+      B.finishEnemyTurn();
+      return;
+    }
+    // Permite empilhar mais cartas de defesa ou também esquivar antes de resolver!
+    B.render();
+  }
+
+  Object.assign(B, { posAtImpact, resetReaction, applyHitToPlayer, resolveEnemyHit, confirmReactionMove, acceptHit, confirmBarrier });
+})();
+
+</script>
+  <script>
+// Turno dos inimigos (IA), resposta deles aos seus ataques e fim de rodada.
+(() => {
+  const B = RG.battle;
+  const { N, ENEMY_ENERGY, G, FOES, foeAvatar, dd, cheb, orthoNeighbors, isOrthoLine, area, sleep, spd, obsAt, smokeAt, effDmg, effRange, blockerAt, fill, fillEnemy, spendEnemy, fx, addSt, tick, hurt, cleanObs, endCheck, makeFoe } = B;
+
+  function chooseEnemyMove(f, maxMove, desiredRange, danger = new Set()) {
+    const isSupport = f.t === 'curandeiro' || f.t === 'invocador' || f.t === 'amaldicoador';
+    const isRanged = f.t === 'arqueiro' || f.t === 'bombardeiro';
+    const pathDists = B.bfsDistMap(G.p, f.u);
+    const allies = G.foes.filter((a) => a.hp > 0 && a.u !== f.u);
+    let best = { x: f.x, y: f.y, path: [] };
+    let bs = Infinity;
+
+    for (let qy = 0; qy < N; qy++) {
+      for (let qx = 0; qx < N; qx++) {
+        const q = { x: qx, y: qy };
+        if ((maxMove === 1 ? cheb(f, q) : dd(f, q)) > maxMove) continue;
+        const path = B.findMovePath({ x: f.x, y: f.y }, q, maxMove, { ignoreId: f.u, isEnemy: true, king: maxMove === 1 });
+        if (path === null) continue;
+        const dist = dd(q, G.p);
+        const pDist = pathDists[qx + ',' + qy] !== undefined ? pathDists[qx + ',' + qy] : dist + 4;
+        const fireStepPenalty = path.some((pt) => G.fire[pt.x + ',' + pt.y]) ? 40 : 0;
+        const smokeStepPenalty = (!isRanged && !isSupport) ? 0 : (path.some((pt) => smokeAt(pt.x, pt.y)) ? 12 : 0);
+        const lineBonus = (f.t === 'arqueiro' && isOrthoLine(q, G.p) && B.hasLineOfSight(q, G.p, f.u)) ? -8 : 0;
+        let score = 0;
+
+        if (isSupport) {
+          // Suportes mantêm distância segura do jogador e ficam próximos dos aliados
+          const keepAway = dist <= 1 ? 18 : (dist === 2 ? 6 : Math.abs(dist - 3.5) * 1.5);
+          const allyDist = allies.length ? Math.min(...allies.map((a) => dd(q, a))) : 2;
+          const allyFactor = f.t === 'curandeiro' ? allyDist * 1.8 : allyDist * 0.6;
+          score = keepAway + allyFactor;
+        } else if (isRanged) {
+          score = Math.abs(dist - desiredRange) * 2.5 + lineBonus;
+        } else {
+          // Corpo-a-corpo: usa distância real (contornando obstáculos) para sempre avançar
+          score = pDist * 2.2 + dist * 0.4;
+          // Desempate favorece se mover para contornar bloqueios em vez de ficar parado
+          if (q.x === f.x && q.y === f.y && pDist > 1) score += 0.35;
+        }
+
+        score += (danger.has(qx + ',' + qy) ? 60 : 0) + fireStepPenalty + smokeStepPenalty;
+        if (score < bs) { bs = score; best = { x: qx, y: qy, path }; }
+      }
+    }
+    return best;
+  }
+
+  function resolvePlayerAttack() {
+    const p = G.pendingPlayerAttack;
+    if (!p || G.phase !== 'enemyResponse') return;
+    for (const id of p.victims) {
+      const f = G.foes.find((o) => o.u === id);
+      if (!f) continue;
+      let blocked = 0;
+      let evaded = false;
+      const lethal = f.hp <= p.damage;
+      const stun = (f.st.atordoado || 0) > 0;
+      const willReact = (c) => !stun && (lethal || f.en - (c.c || 1) >= 1 || Math.random() < 0.35);
+
+      const reaction = f.hand.find((c) => c.type === 'dodge' && spd(f, c.v) >= p.speed && c.m > 0 && f.en >= (c.c || 1) && willReact(c));
+      if (reaction) {
+        const options = [];
+        for (let qy = 0; qy < N; qy++) {
+          for (let qx = 0; qx < N; qx++) {
+            const q = { x: qx, y: qy };
+            const dist = dd(f, q);
+            if (dist < 1 || dist > reaction.m) continue;
+            if (p.tiles.some((t) => t.x === q.x && t.y === q.y)) continue;
+            const dPath = B.findMovePath({ x: f.x, y: f.y }, q, reaction.m, { ignoreId: f.u, isEnemy: true });
+            if (dPath) options.push({ x: q.x, y: q.y, path: dPath });
+          }
+        }
+        if (options.length) {
+          const want = (FOES[f.t] && FOES[f.t].want) || 1;
+          options.forEach((q) => {
+            const onFire = G.fire[q.x + ',' + q.y] ? 100 : 0;
+            const pathFire = q.path.some((pt) => G.fire[pt.x + ',' + pt.y]) ? 60 : 0;
+            const onLine = p.line && p.path && p.path.some((pt) => pt.x === q.x && pt.y === q.y) ? 80 : 0;
+            q.s = Math.abs(dd(q, G.p) - want) + onFire + pathFire + onLine + Math.random() * 0.5;
+          });
+          options.sort((a, b) => a.s - b.s);
+          const q = options[0];
+          const ox = f.x;
+          const oy = f.y;
+          B.spawnMoveTrail(foeAvatar(f), [{ x: ox, y: oy }, ...q.path]);
+          f.x = q.x;
+          f.y = q.y;
+          if (reaction.smoke) {
+            B.smokeTiles([{ x: ox, y: oy }]);
+            G.log.push(FOES[f.t].n + ' solta fumaça ao fugir!');
+          }
+          spendEnemy(f, reaction);
+          evaded = true;
+          fx(f.x, f.y, 'esquivou', 'm');
+          G.log.push(FOES[f.t].n + ' usa ' + reaction.n + ' e evita ' + p.name + '.');
+          B.burnMove(f, q.path);
+          B.smokeMove(f, q.path);
+        }
+      }
+
+      if (!evaded) {
+        const guard = f.hand.find((c) => (c.type === 'guard' || (c.type === 'dodge' && c.block > 0)) && f.en >= (c.c || 1) && willReact(c) && (c.type === 'dodge' || spd(f, c.v) >= p.speed));
+        if (guard) {
+          blocked = guard.block || 1;
+          spendEnemy(f, guard);
+          G.log.push(FOES[f.t].n + ' usa ' + guard.n + ' para defender (D-' + blocked + ').');
+        }
+        if (p.tiles.some((t) => t.x === f.x && t.y === f.y)) {
+          const armor = f.armor || 0;
+          const dmg = Math.max(0, p.damage - blocked - armor);
+          f.hp -= dmg;
+          if (dmg > 0) fx(f.x, f.y, '-' + dmg, 'd', 'p');
+          else fx(f.x, f.y, (armor || blocked) ? 'bloqueado' : '0', 'm');
+          if (p.st) addSt(f, p.st);
+          G.log.push(p.name + ' atinge ' + FOES[f.t].n + ' (-' + dmg + (armor ? ' · armadura -' + armor : '') + ').');
+        } else {
+          G.log.push(FOES[f.t].n + ' saiu da área antes do impacto.');
+        }
+      }
+    }
+
+    // Se for projétil em linha reta (Flecha, Labareda, Jato de magma),
+    // verifica se algum inimigo esquivou PARA a frente da linha de tiro.
+    if (p.line && p.from && p.aimEnd) {
+      const ray = B.lineTiles(p.from, p.aimEnd);
+      const first = ray.find((t) =>
+        G.foes.some((f) => f.hp > 0 && f.x === t.x && f.y === t.y) || obsAt(t.x, t.y)
+      );
+      if (first) {
+        const interceptor = G.foes.find((f) => f.hp > 0 && f.x === first.x && f.y === first.y);
+        if (interceptor && !p.victims.includes(interceptor.u)) {
+          const idmg = hurt(interceptor, p.damage);
+          if (p.st) addSt(interceptor, p.st);
+          G.log.push(p.name + ' intercepta ' + FOES[interceptor.t].n + ' no trajeto (-' + idmg + ').');
+        } else if (interceptor && p.victims.includes(interceptor.u) && !p.tiles.some((t) => t.x === interceptor.x && t.y === interceptor.y)) {
+          const idmg = hurt(interceptor, p.damage);
+          if (p.st) addSt(interceptor, p.st);
+          G.log.push(p.name + ' ainda atinge ' + FOES[interceptor.t].n + ' na linha de tiro (-' + idmg + ').');
+        }
+      }
+    }
+
+    (p.obs || []).forEach((id) => {
+      const o = G.obs.find((q) => q.u === id);
+      if (o) hurt(o, p.damage);
+    });
+
+    if (p.push || p.pull) {
+      const n = p.push || p.pull;
+      const c = p.center;
+      const inT = (e) => p.tiles.some((t) => t.x === e.x && t.y === e.y);
+      [...G.foes, ...G.obs].filter((e) => e.hp > 0 && inT(e)).sort((a, b) => dd(b, c) - dd(a, c)).forEach((e) => {
+        const o = (e.x === c.x && e.y === c.y) ? G.p : c;
+        if (e.x === o.x && e.y === o.y) return;
+        let dx = e.x - o.x;
+        let dy = e.y - o.y;
+        if (!dx && !dy) return;
+        if (Math.abs(dx) >= Math.abs(dy)) { dx = Math.sign(dx); dy = 0; }
+        else { dy = Math.sign(dy); dx = 0; }
+        if (p.pull) { dx = -dx; dy = -dy; }
+        B.pushEnt(e, dx, dy, n);
+      });
+    }
+
+    cleanObs();
+    G.pendingPlayerAttack = null;
+    G.busy = false;
+    G.phase = 'player';
+    endCheck();
+    B.render();
+  }
+
+  async function beginEnemyTurn() {
+    if (G.busy || G.over) return;
+    G.phase = 'enemy';
+    G.sel = null;
+    G.attacks = [];
+    G.log.push('Os inimigos recuperam energia, podem se reposicionar e atacar no mesmo turno.');
+
+    const stunned = new Set();
+    G.foes.forEach((f) => {
+      f.en = Math.min(f.maxEn, f.en + ENEMY_ENERGY.regen);
+      if ((f.st.atordoado || 0) > 0) stunned.add(f.u);
+      tick(f, FOES[f.t].n);
+      fillEnemy(f, 3);
+    });
+    if (endCheck()) { B.render(); return; }
+    B.render();
+    await sleep(180);
+
+    const target = { x: G.p.x, y: G.p.y };
+    const alliedDanger = new Set();
+    G.foes.forEach((f) =>
+      f.hand
+        .filter((c) => c.type === 'attack' && c.a > 0 && f.en >= (c.c || 1))
+        .forEach((c) => area(target, c.a).forEach((t) => alliedDanger.add(t.x + ',' + t.y)))
+    );
+    Object.keys(G.fire).forEach((k) => alliedDanger.add(k));
+
+    for (const f of G.foes) {
+      if (f.hp <= 0) continue;
+      if (stunned.has(f.u)) {
+        G.log.push(FOES[f.t].n + ' está atordoado e perde o turno.');
+        continue;
+      }
+
+      const maxMove = FOES[f.t].m;
+
+      // Ação de cura (Curandeiro)
+      const healCard = f.hand.find((c) => c.type === 'heal' && f.en >= (c.c || 1));
+      if (healCard) {
+        const injured = G.foes
+          .filter((a) => a.hp > 0 && a.hp < (a.maxHp || FOES[a.t].hp) && dd(f, a) <= (healCard.r || 3))
+          .sort((a, b) => a.hp - b.hp)[0];
+        if (injured) {
+          const cap = injured.maxHp || FOES[injured.t].hp;
+          const gain = Math.min(healCard.heal || 3, cap - injured.hp);
+          injured.hp += gain;
+          B.spawnVfx('heal', injured.x, injured.y, '#4cc582');
+          fx(injured.x, injured.y, '+' + gain + '💚', 'g');
+          spendEnemy(f, healCard);
+          G.log.push(FOES[f.t].n + ' usa ' + healCard.n + ' em ' + FOES[injured.t].n + ' (+' + gain + ').');
+          continue;
+        }
+      }
+
+      // Ação de buff de armadura (Curandeiro)
+      const buffCard = f.hand.find((c) => c.type === 'buff' && f.en >= (c.c || 1));
+      if (buffCard) {
+        const ally = G.foes
+          .filter((a) => a.hp > 0 && (a.armor || 0) < 2 && dd(f, a) <= (buffCard.r || 3))
+          .sort((a, b) => (a.armor || 0) - (b.armor || 0))[0];
+        if (ally) {
+          ally.armor = (ally.armor || 0) + (buffCard.buffArmor || 1);
+          B.spawnVfx('shield', ally.x, ally.y, '#7aa7ff');
+          fx(ally.x, ally.y, '+1🛡️', 'g');
+          spendEnemy(f, buffCard);
+          G.log.push(FOES[f.t].n + ' reforça a armadura de ' + FOES[ally.t].n + '.');
+          continue;
+        }
+      }
+
+      // Ação de invocação (Invocador - limite de 2 minions vivos por invocador)
+      const summonCard = f.hand.find((c) => c.type === 'summon' && f.en >= (c.c || 1));
+      if (summonCard) {
+        const aliveMinions = G.foes.filter((m) => m.hp > 0 && m.owner === f.u).length;
+        if (aliveMinions < 2 && G.foes.length < 7) {
+          const spot = orthoNeighbors(f).find((q) => !blockerAt(q.x, q.y) && !(G.p.x === q.x && G.p.y === q.y) && !G.fire[q.x + ',' + q.y]);
+          const def = FOES[summonCard.summon];
+          if (spot && def) {
+            const minion = makeFoe(summonCard.summon, spot.x, spot.y, { owner: f.u });
+            fillEnemy(minion, 2);
+            G.foes.push(minion);
+            B.spawnVfx(summonCard.summon === 'elem_fogo' ? 'fire' : 'impact', spot.x, spot.y, summonCard.summon === 'elem_fogo' ? '#ff6b2b' : '#b8a57a');
+            spendEnemy(f, summonCard);
+            G.log.push(FOES[f.t].n + ' evoca ' + def.n + '.');
+            continue;
+          }
+        }
+      }
+
+      const candidates = f.hand
+        .filter((c) => c.type === 'attack' && f.en >= (c.c || 1))
+        .sort((a, b) => ((b.d || 0) * 0.25 + (b.v || 0) * 0.12 + (b.smoke ? 0.4 : 0)) - ((a.d || 0) * 0.25 + (a.v || 0) * 0.12 + (a.smoke ? 0.4 : 0)));
+
+      let chosen = null;
+      let moveTo = null;
+
+      for (const c of candidates) {
+        const atkR = effRange(f, c.r);
+        let best = null;
+        let bestScore = Infinity;
+        for (let qy = 0; qy < N; qy++) {
+          for (let qx = 0; qx < N; qx++) {
+            const q = { x: qx, y: qy };
+            if ((maxMove === 1 ? cheb(f, q) : dd(f, q)) > maxMove) continue;
+            const path = B.findMovePath({ x: f.x, y: f.y }, q, maxMove, { ignoreId: f.u, isEnemy: true, king: maxMove === 1 });
+            if (path === null) continue;
+            const dist = dd(q, target);
+            const inLine = !c.line || isOrthoLine(q, target);
+            const inRange = dist >= 1 && dist <= atkR && inLine;
+            const los = !!c.lob || atkR <= 1 || (inLine && B.hasLineOfSight(q, target, f.u));
+            const fireStepPenalty = path.some((pt) => G.fire[pt.x + ',' + pt.y]) ? 40 : 0;
+            const score = (inRange && los ? 0 : 100 + Math.max(0, dist - atkR) * 10)
+              + path.length * 0.1
+              + (alliedDanger.has(q.x + ',' + q.y) ? 60 : 0)
+              + fireStepPenalty;
+            if (score < bestScore) { bestScore = score; best = { x: q.x, y: q.y, path }; }
+          }
+        }
+        if (best && bestScore < 100) { chosen = c; moveTo = best; break; }
+      }
+
+      if (chosen) {
+        const atkR = effRange(f, chosen.r);
+        if (moveTo && (moveTo.x !== f.x || moveTo.y !== f.y)) {
+          const ox0 = f.x;
+          const oy0 = f.y;
+          B.spawnMoveTrail(foeAvatar(f), [{ x: ox0, y: oy0 }, ...moveTo.path]);
+          f.x = moveTo.x;
+          f.y = moveTo.y;
+          B.burnMove(f, moveTo.path);
+          B.smokeMove(f, moveTo.path);
+          if (f.hp <= 0) continue;
+          G.log.push(FOES[f.t].n + ' se reposiciona antes de atacar.');
+        }
+        if (dd(f, target) <= atkR && (!chosen.line || isOrthoLine(f, target)) && (!!chosen.lob || atkR <= 1 || B.hasLineOfSight(f, target)) && f.en >= (chosen.c || 1)) {
+          const path = B.lineTiles(f, target);
+          if (chosen.line && !path.length) {
+            G.log.push(FOES[f.t].n + ' não está alinhado para usar ' + chosen.n + '.');
+            continue;
+          }
+          const tiles = chosen.line ? path : area(target, chosen.a);
+          G.attacks.push({
+            foe: f.u, name: chosen.n, tiles, path,
+            d: effDmg(f, chosen.d || 0), v: spd(f, chosen.v), card: chosen.uid,
+            st: chosen.st, line: !!chosen.line, lob: !!chosen.lob, r: atkR,
+            fire: !!chosen.fire, smoke: !!chosen.smoke
+          });
+          spendEnemy(f, chosen);
+          G.log.push(FOES[f.t].n + ' prepara ' + chosen.n + '.');
+        } else {
+          G.log.push(FOES[f.t].n + ' não conseguiu completar o ataque após se mover.');
+        }
+      } else {
+        const desired = (FOES[f.t] && FOES[f.t].want) || 1;
+        const to = chooseEnemyMove(f, maxMove, desired, alliedDanger);
+        if (to.x !== f.x || to.y !== f.y) {
+          const ox0 = f.x;
+          const oy0 = f.y;
+          B.spawnMoveTrail(foeAvatar(f), [{ x: ox0, y: oy0 }, ...to.path]);
+          f.x = to.x;
+          f.y = to.y;
+          B.burnMove(f, to.path);
+          B.smokeMove(f, to.path);
+          G.log.push(FOES[f.t].n + ' se reposiciona.');
+        } else {
+          G.log.push(FOES[f.t].n + ' não encontrou uma ação viável.');
+        }
+      }
+    }
+
+    if (!G.attacks.length) {
+      G.log.push('Nenhum inimigo conseguiu atacar.');
+      finishEnemyTurn();
+      return;
+    }
+    G.phase = 'reaction';
+    G.reaction = { tiles: G.attacks.flatMap((a) => a.tiles) };
+    G.reactionStart = { x: G.p.x, y: G.p.y };
+    G.reactionMoves = [];
+    G.log.push(G.attacks.length + ' ataque(s) anunciado(s) simultaneamente. Escolha uma reação.');
+    B.render();
+  }
+
+  function finishEnemyTurn() {
+    G.reaction = null;
+    G.attacks = [];
+    G.phase = 'enemy';
+    if (endCheck()) { B.render(); return; }
+    // Inimigos que terminarem o próprio turno dentro do fogo tomam dano
+    G.foes.forEach((f) => { B.burnEndTurn(f, FOES[f.t].n); B.smokeEndTurn(f, FOES[f.t].n); });
+    if (endCheck()) { B.render(); return; }
+    G.turn++;
+    Object.keys(G.fire).forEach((k) => { if (--G.fire[k] <= 0) delete G.fire[k]; });
+    Object.keys(G.smoke).forEach((k) => { if (--G.smoke[k] <= 0) delete G.smoke[k]; });
+    G.phase = 'player';
+    G.recycledThisTurn = false;
+    G.walkUsed = false;
+    G.en = Math.min(G.max, G.en + G.reg);
+    fill(G.mv, 3);
+    fill(G.at, 4);
+    G.log.push('Seu turno. Energia recuperada.');
+    tick(G.p, 'Você');
+    endCheck();
+    B.render();
+  }
+
+  Object.assign(B, { chooseEnemyMove, resolvePlayerAttack, beginEnemyTurn, finishEnemyTurn });
+})();
+
+</script>
+  <script>
+// Interface do combate: renderização do tabuleiro, mão de cartas, avisos de reação e eventos.
+(() => {
+  const B = RG.battle;
+  const { N, PLAYER_MAX_HP, MOVES, ATKS, OBS, G, FOES, ctx, foeAvatar, PLAYER_SVG, dd, stTxt, spd } = B;
+
+  function intentWho(a) {
+    const f = G.foes.find((o) => o.u === a.foe);
+    return f ? FOES[f.t].e + ' ' : '';
+  }
+
+  function reactionNote(a) {
+    const sel = G.sel;
+    const rm = G.reactionMove;
+    if (sel && sel.type === 'mv' && MOVES[sel.k].kind === 'barrier') {
+      if (!MOVES[sel.k].rock) {
+        return ' · <b class="ok">absorve até ' + MOVES[sel.k].block + '</b>';
+      }
+      if (a.lob) return ' · <b class="bad">✗ passa por cima da pedra (lob)</b>';
+      const src = G.foes.find((f) => f.u === a.foe);
+      if (a.line || (a.r || 1) > 1) return ' · <b class="ok">✓ pedra bloqueia o ataque</b>';
+      if (src && dd(src, G.p) <= 1) return ' · <b class="ok">✓ empurra inimigo e bloqueia</b>';
+      return ' · <b class="ok">cria pedra na frente</b>';
+    }
+    const hits = (pos) => a.tiles.some((t) => t.x === pos.x && t.y === pos.y);
+    const pending = rm ? { to: { x: rm.x, y: rm.y }, v: spd(G.p, B.selDef(rm).v) } : null;
+    const chain = pending ? [...G.reactionMoves, pending] : G.reactionMoves;
+
+    if (!chain.length) {
+      if (sel && sel.type === 'mv' && MOVES[sel.k].v) {
+        const d = B.selDef(sel);
+        const v = spd(G.p, d.v);
+        const blk = d.block ? ' · <b class="ok">defende D-' + d.block + '</b>' : '';
+        return v >= a.v
+          ? ' · <b class="ok">rápida o bastante (V-' + v + ') ✓</b>'
+          : ' · <b class="bad">lenta (V-' + v + ') ✗</b>' + blk;
+      }
+      return hits(G.p) ? ' · <b class="bad">atinge sua casa</b>' : ' · <b class="ok">não atinge sua casa</b>';
+    }
+
+    if (!hits(B.posAtImpact(a, pending))) return ' · <b class="ok">✓ escapa</b>';
+    const slowest = Math.min(...chain.map((m) => m.v));
+    return chain.some((m) => m.v < a.v)
+      ? ' · <b class="bad">✗ lento demais (V-' + slowest + ')</b>'
+      : ' · <b class="bad">✗ ainda atinge a casa</b>';
+  }
+
+  function render() {
+    if (!ctx.mountEl || !G.p) return;
+    const sel = G.sel;
+    const selD = sel ? B.selDef(sel) : null;
+    const hasChain = G.reactionMoves.length > 0;
+    const chainTxt = G.reactionMoves.map((m) => 'V-' + m.v).join(' → ');
+    const aimInfo = (sel && sel.type === 'at' && G.aim && G.phase === 'player') ? B.atkTiles(ATKS[sel.k], G.aim.x, G.aim.y) : { tiles: [], path: [] };
+    const aimTiles = aimInfo.tiles;
+    let gridHtml = '';
+
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const k = x + ',' + y;
+        let cls = 'cell' + ((x + y) % 2 ? ' alt' : '');
+        let h = '';
+        if (
+          sel &&
+          !(sel.type === 'mv' && selD.kind === 'barrier' && (G.phase === 'reaction' || !selD.rock)) &&
+          (sel.type === 'mv' ? B.validMv(x, y, selD) : B.validAt(x, y, selD))
+        ) cls += ' opt ' + sel.type;
+        if (G.attacks.some((a) => a.path.some((t) => t.x === x && t.y === y))) cls += ' trajectory';
+        if (G.attacks.some((a) => a.tiles.some((t) => t.x === x && t.y === y))) cls += ' impact';
+        if (G.flash[k]) cls += ' f-' + G.flash[k];
+        if (G.fire[k]) { cls += ' fire'; h += '<span class="fireTurns">' + G.fire[k] + '</span>'; }
+        if (G.smoke && G.smoke[k]) { cls += ' smoke'; h += '<span class="smokeTurns">' + G.smoke[k] + '</span>'; }
+        if (aimTiles.some((t) => t.x === x && t.y === y)) cls += ' aim';
+        if (aimInfo.path.some((t) => t.x === x && t.y === y)) cls += ' trajectory';
+        if (G.p.x === x && G.p.y === y) h += (G.jumpHide ? '' : PLAYER_SVG) + '<i>' + Math.max(0, G.p.hp) + '</i>' + (stTxt(G.p.st) ? '<span class="st">' + stTxt(G.p.st) + '</span>' : '');
+        if (G.reactionMove && G.reactionMove.x === x && G.reactionMove.y === y) cls += ' preview';
+        const f = G.foes.find((q) => q.x === x && q.y === y);
+        const ob = G.obs.find((o) => o.x === x && o.y === y);
+        if (ob) { cls += ' obs'; h += OBS[ob.t].e + '<i>' + ob.hp + '</i>'; }
+        if (f) h += foeAvatar(f) + '<i>' + f.hp + '</i>' + (f.armor > 0 ? '<span class="armorBadge">🛡️' + f.armor + '</span>' : '') + (stTxt(f.st) ? '<span class="st">' + stTxt(f.st) + '</span>' : '');
+        G.floats.filter((q) => q.x === x && q.y === y).forEach((q) => { h += '<span class="fl ' + q.cls + '">' + q.txt + '</span>'; });
+        gridHtml += '<div class="' + cls + '" data-x="' + x + '" data-y="' + y + '">' + h + '</div>';
+      }
+    }
+
+    const pips = Array.from({ length: G.max }, (_, i) => '<span class="pip ' + (i < G.en ? 'on' : '') + '"></span>').join('');
+    const hand = (type, deckObj, defs) => deckObj.hand.map((c) => {
+      const base = defs[c.k];
+      const isSel = !!(sel && sel.u === c.u);
+      const d = isSel && sel.en ? selD : base;
+      const isWalk = c.u === 'walk';
+      const isBarrier = d.kind === 'barrier';
+      const disabled = (isWalk && G.walkUsed) || base.c > G.en || G.phase === 'enemy' || (isBarrier && !d.rock && G.phase !== 'reaction') || (G.phase === 'reaction' && (type !== 'mv' || (!isBarrier && !d.v)));
+      const canRecycle = (G.phase === 'player' || (G.phase === 'reaction' && G.attacks.length > 0)) && !G.recycledThisTurn && G.en < G.max;
+      const detail = isBarrier
+        ? (d.rock ? 'ergue pedra ' + d.rockHp + ' HP (alc. ' + d.r + ')' : 'D-' + d.block + (d.counter ? ' · devolve' : ''))
+        : (type === 'mv'
+          ? 'mov. ' + d.r + ' · V-' + d.v + (d.block ? ' D-' + d.block : '') + (d.fixed ? ' · fixa' : '')
+          : 'alc. ' + d.r + ' · dano ' + d.d + ' · V-' + d.v + (d.a ? ' · área' : '') + (d.shape === 'cone' ? ' · funil' : (d.shape === 'T' ? ' · em T' : (d.line ? ' · reta' : ''))) + (d.push ? ' · empurra ' + d.push : '') + (d.pull ? ' · puxa ' + d.pull : '') + (d.st ? ' · ' + stTxt(d.st) : ''));
+      return '<div class="handItem"><button type="button" class="card ' + type + (isWalk ? ' walk' : '') + (disabled ? ' dis' : '') + (isSel ? ' sel' : '') + (isSel && sel.en ? ' energized' : '') + '" data-t="' + type + '" data-u="' + c.u + '"><span class="c">' + d.c + '</span><b>' + d.n + '</b>' + (isWalk ? '' : '<small>' + detail + '</small>') + '</button>'
+        + ((G.phase === 'player' || G.phase === 'reaction') && !isWalk ? '<button type="button" class="recycle" data-r="' + type + '" data-ru="' + c.u + '" ' + (canRecycle ? '' : 'disabled') + '>♻ +1 energia</button>' : '')
+        + '</div>';
+    }).join('');
+
+    // Botão Energizar: aparece com uma carta selecionada (ou esquiva em preparo) que possa ser energizada.
+    const eTarget = G.reactionMove || G.sel;
+    let energizeBtn = '';
+    if (eTarget && !G.over) {
+      const eBase = (eTarget.type === 'mv' ? MOVES : ATKS)[eTarget.k];
+      if (B.canEnergize(eTarget.type, eBase, G.phase)) {
+        const hint = eTarget.type === 'at' ? 'dano +1' : (G.phase === 'reaction' ? 'velocidade +1' : 'distância +1');
+        const afford = eTarget.en || eBase.c + 1 <= G.en;
+        energizeBtn = '<button type="button" class="energize' + (eTarget.en ? ' on' : '') + '" id="energize"' + (afford ? '' : ' disabled') + '>⚡ '
+          + (eTarget.en ? 'Energizado' : 'Energizar') + ' · ' + hint + ' · custo +1</button>';
+      }
+    }
+
+    ctx.mountEl.innerHTML =
+      '<h1>Combate · turno ' + G.turn + '</h1>'
+      + '<div class="row">❤️ ' + Math.max(0, G.p.hp) + '/' + PLAYER_MAX_HP + (stTxt(G.p.st) ? ' · ' + stTxt(G.p.st) : '') + '<div class="bar"><i style="width:' + Math.max(0, G.p.hp) * (100 / PLAYER_MAX_HP) + '%"></i></div></div>'
+      + '<div class="row">⚡<div class="pips">' + pips + '</div><span class="lab" style="margin:0">+' + G.reg + ' por turno</span></div>'
+      + '<div class="grid">' + gridHtml + '</div>'
+      + ((G.phase === 'reaction' || G.phase === 'enemyResponse')
+        ? (G.phase === 'reaction'
+          ? G.attacks.map((a) => '<div class="intent">' + intentWho(a) + a.name + ' · dano ' + a.d + ' · velocidade ' + a.v + (a.st ? ' · ' + stTxt(a.st) : '') + reactionNote(a) + '</div>').join('')
+          : '<div class="intent">' + (G.pendingPlayerAttack ? G.pendingPlayerAttack.name + ' · dano ' + G.pendingPlayerAttack.damage + ' · velocidade ' + G.pendingPlayerAttack.speed : '') + '</div>')
+        : '')
+      + energizeBtn
+      + (G.phase === 'reaction'
+        ? ((G.reactionGuard > 0 || hasChain)
+            ? '<div class="intent"><b class="ok">'
+              + (G.reactionGuard > 0 ? '🛡️ Escudo: D-' + G.reactionGuard : '')
+              + (G.reactionGuard > 0 && hasChain ? ' · ' : '')
+              + (hasChain ? '🏃 Cadeia: ' + chainTxt : '')
+              + (G.counterPower > 0 ? ' · Contra-ataque: ' + G.counterPower : '')
+              + '</b></div>'
+            : '')
+          + (G.reactionMove ? '<button type="button" class="go" id="confirm">Confirmar ' + MOVES[G.reactionMove.k].n + (G.reactionMove.en ? ' ⚡' : '') + (MOVES[G.reactionMove.k].block ? ' (+D-' + MOVES[G.reactionMove.k].block + ')' : '') + '</button>' : '')
+          + (G.sel && G.sel.type === 'mv' && MOVES[G.sel.k].kind === 'barrier' ? '<button type="button" class="go" id="confirmBarrier">' + (MOVES[G.sel.k].rock ? 'Usar Muralha' : 'Somar ' + MOVES[G.sel.k].n + ' (+D-' + MOVES[G.sel.k].block + ')') + '</button>' : '')
+          + '<button type="button" class="go sec" id="accept">' + ((G.reactionGuard > 0 || hasChain) ? 'Resolver ataques' + (G.reactionGuard > 0 ? ' (com D-' + G.reactionGuard + ')' : '') : 'Receber ataques sem esquivar') + '</button>'
+        : '')
+      + (G.phase === 'player' && sel && sel.type === 'at' && G.aim ? '<button type="button" class="go" id="confirmAtk">Confirmar ' + ATKS[sel.k].n + '</button>' : '')
+      + (G.over
+        ? '<div class="end">' + (G.over === 'win' ? 'Vitória!' : 'Derrota') + '</div><button type="button" class="go ' + (G.over === 'win' ? 'win' : 'lose') + '" id="leave">' + (G.over === 'win' ? 'Retornar à caverna' : 'Sair da caverna') + '</button>'
+        : (G.phase === 'player' ? '<button type="button" class="go" id="end">Encerrar turno</button>' : ''))
+      + '<div class="deckMeta"><span>Mov.: ' + G.mv.draw.length + ' no deck</span><span>' + G.mv.disc.length + ' no descarte</span></div>'
+      + '<div class="hand">' + hand('mv', { hand: [{ k: 'andar', u: 'walk' }, ...G.mv.hand] }, MOVES) + '</div>'
+      + '<div class="deckMeta"><span>Atq.: ' + G.at.draw.length + ' no deck</span><span>' + G.at.disc.length + ' no descarte</span></div>'
+      + '<div class="hand">' + hand('at', G.at, ATKS) + '</div>'
+      + '<div class="log">' + G.log.slice(-10).reverse().map((l, i) => (i ? l : '<b>' + l + '</b>')).join('<br>') + '</div>';
+
+    bindUI();
+  }
+
+  function bindUI() {
+    ctx.mountEl.querySelectorAll('[data-x]').forEach((el) => { el.onclick = () => B.tap(Number(el.dataset.x), Number(el.dataset.y)); });
+    ctx.mountEl.querySelectorAll('[data-t]').forEach((el) => { el.onclick = () => B.pick(el.dataset.t, el.dataset.u === 'walk' ? 'walk' : Number(el.dataset.u)); });
+    ctx.mountEl.querySelectorAll('[data-r]').forEach((el) => { el.onclick = () => B.recycleCard(el.dataset.r, Number(el.dataset.ru)); });
+    const accept = ctx.mountEl.querySelector('#accept'); if (accept) accept.onclick = B.acceptHit;
+    const barrier = ctx.mountEl.querySelector('#confirmBarrier'); if (barrier) barrier.onclick = B.confirmBarrier;
+    const confirm = ctx.mountEl.querySelector('#confirm'); if (confirm) confirm.onclick = B.confirmReactionMove;
+    const ca = ctx.mountEl.querySelector('#confirmAtk'); if (ca) ca.onclick = B.confirmAttack;
+    const en = ctx.mountEl.querySelector('#energize'); if (en) en.onclick = B.toggleEnergize;
+    const end = ctx.mountEl.querySelector('#end'); if (end) end.onclick = B.endTurn;
+    const leave = ctx.mountEl.querySelector('#leave');
+    if (leave) leave.onclick = () => ctx.onFinish({ result: G.over, hp: Math.max(0, G.p.hp) });
+  }
+
+  Object.assign(B, { intentWho, reactionNote, render, bindUI });
+})();
+
+</script>
+  <script>
+// API pública do combate: RG.battle.start(opts).
+(() => {
+  const B = RG.battle;
+  const { N, PLAYER_MAX_HP, PLAYER_ENERGY, OBS, G, ctx, nextUid, card, mk, expand, fill, fillEnemy, makeFoe, loadBiome, resetState } = B;
+
+  // Ponto de entrada: monta o estado do combate e sorteia inimigos e obstáculos.
+  // opts: { deck, enemyCount, enemyTypes, enemyHpBonus, depth, startHp, biome, onFinish }
+  function start(opts) {
+    ctx.mountEl = document.getElementById('battleApp');
+    ctx.onFinish = opts.onFinish;
+    const biome = opts.biome || 'caldeira';
+    loadBiome(biome);
+    const deck = opts.deck;
+    const depth = opts.depth || 1;
+    const enemyCount = opts.enemyCount || 1;
+    const enemyHpBonus = opts.enemyHpBonus || 0;
+    const startHp = opts.startHp || PLAYER_MAX_HP;
+
+    resetState({
+      p: { x: 2, y: 5, hp: startHp, st: {} },
+      foes: [],
+      max: PLAYER_ENERGY.max,
+      en: PLAYER_ENERGY.start,
+      reg: PLAYER_ENERGY.regen,
+      turn: 1,
+      phase: 'player',
+      busy: false,
+      over: null,
+      sel: null,
+      recycledThisTurn: false,
+      reaction: null,
+      reactionMove: null,
+      reactionMoves: [],
+      reactionStart: null,
+      reactionGuard: 0,
+      counterPower: 0,
+      attacks: [],
+      pendingPlayerAttack: null,
+      flash: {},
+      floats: [],
+      aim: null,
+      obs: [],
+      fire: {},
+      smoke: {},
+      walkUsed: false,
+      jumpHide: false,
+      log: ['Combate iniciado. Seu turno.']
+    });
+
+    G.mv = mk(expand(deck.mv).map(card));
+    G.at = mk(expand(deck.at).map(card));
+
+    const used = new Set();
+    const list = opts.enemyTypes && opts.enemyTypes.length
+      ? opts.enemyTypes
+      : (() => {
+          // Suportes nunca abrem a luta; inimigos blindados só aparecem a partir de certa profundidade.
+          const SUPPORT = new Set(['curandeiro', 'amaldicoador', 'invocador']);
+          const pool = RG.enemies.getSpawnPool(biome, depth);
+          const attackers = pool.filter((k) => !SUPPORT.has(k));
+          const out = [];
+          for (let i = 0; i < enemyCount; i++) {
+            const pickFrom = (i === 0 || enemyCount === 1) ? attackers : pool;
+            out.push(pickFrom[(Math.random() * pickFrom.length) | 0]);
+          }
+          return out;
+        })();
+    for (const k of list) {
+      let ex;
+      let ey;
+      do { ex = (Math.random() * N) | 0; ey = (Math.random() * 3) | 0; } while (used.has(ex + ',' + ey));
+      used.add(ex + ',' + ey);
+      G.foes.push(makeFoe(k, ex, ey, { hpBonus: enemyHpBonus }));
+    }
+    ['pedra', 'pedra', 'estalagmite', 'estalagmite'].forEach((k) => {
+      let x;
+      let y;
+      do { x = (Math.random() * N) | 0; y = 1 + ((Math.random() * 4) | 0); } while (used.has(x + ',' + y));
+      used.add(x + ',' + y);
+      G.obs.push({ t: k, x, y, hp: OBS[k].hp, u: nextUid() });
+    });
+
+    G.foes.forEach((f) => fillEnemy(f, 3));
+    fill(G.mv, 3);
+    fill(G.at, 4);
+    B.render();
+  }
+
+  Object.assign(B, { start });
+})();
+
+</script>
+  <script>
+(() => {
+  const { DEFAULT_DECK, PLAYER_MAX_HP, CARD_INFO, BASIC_CARDS, cardLabel } = RG.data;
+  const cloneDeck = () => ({ mv: { ...DEFAULT_DECK.mv }, at: { ...DEFAULT_DECK.at } });
+  const FOES = RG.enemies.buildFoesMap('caldeira');
+  const SPAWN_POOL = RG.enemies.getSpawnPool('caldeira');
+  const params = new URLSearchParams(window.location.search);
+
+  const state = {
+    scene: 'world',
+    playerHp: PLAYER_MAX_HP,
+    essences: { fire: 0, earth: 0 },
+    deck: cloneDeck(),
+    battleNode: 0
+  };
+
+  // Morrer encerra a run: cartas conquistadas, essências e vida voltam ao início.
+  // (O baralho inicial vem de DEFAULT_DECK; no futuro as cartas iniciais podem ser pegas nas cidades,
+  // e a meta-progressão permanente entra aqui, em cima do estado novo.)
+  function newRun() {
+    state.deck = cloneDeck();
+    state.essences = { fire: 0, earth: 0 };
+    state.playerHp = PLAYER_MAX_HP;
+  }
+
+  function giveAllCards(onlyNew = false) {
+    if (onlyNew) state.deck = { mv: {}, at: {} };
+    Object.values(CARD_INFO).forEach((c) => {
+      state.deck[c.type][c.id] = Math.max(1, state.deck[c.type][c.id] || 0);
+    });
+  }
+
+  function showScene(name) {
+    state.scene = name;
+    document.getElementById('stage').style.display = name === 'world' ? 'block' : 'none';
+    document.getElementById('controls').style.display = name === 'world' ? 'flex' : 'none';
+    document.getElementById('status').style.display = name === 'world' ? 'flex' : 'none';
+    document.getElementById('zoneView').style.display = name === 'zone' ? 'block' : 'none';
+    document.getElementById('battleOverlay').style.display = name === 'battle' ? 'block' : 'none';
+  }
+
+  function enterZone() {
+    showScene('zone');
+    RG.cave.render();
+  }
+
+  function leaveZone() {
+    RG.cave.reset();
+    state.playerHp = PLAYER_MAX_HP;
+    RG.world.resetPlayerNearEntrance();
+    showScene('world');
+  }
+
+  function startBattle(nodeId, overrideOpts) {
+    state.battleNode = nodeId;
+    const node = RG.cave.getNode(nodeId);
+    const depth = (node && node.depth) || 1;
+    const enemyCount = (overrideOpts && overrideOpts.enemyCount) || (depth <= 1 ? 1 : depth <= 3 ? 2 : 3);
+    const enemyHpBonus = (overrideOpts && overrideOpts.enemyHpBonus !== undefined)
+      ? overrideOpts.enemyHpBonus
+      : Math.max(0, depth - 2);
+
+    showScene('battle');
+    RG.battle.start({
+      deck: (overrideOpts && overrideOpts.deck) || state.deck,
+      enemyCount,
+      enemyTypes: overrideOpts && overrideOpts.enemyTypes,
+      enemyHpBonus,
+      depth,
+      startHp: (overrideOpts && overrideOpts.startHp) || state.playerHp,
+      onFinish: ({ result, hp }) => {
+        if (result === 'win') {
+          state.playerHp = Math.max(1, hp);
+          RG.cave.markBattleCompleted(state.battleNode);
+          showScene('zone');
+          RG.cave.render();
+        } else {
+          newRun();
+          leaveZone();
+        }
+      }
+    });
+  }
+
+  function openBattleDebugModal() {
+    const existing = document.getElementById('dbgBattleModal');
+    if (existing) existing.remove();
+
+    const cfg = {
+      foes: { guardiao: 1, ladino: 1, bombardeiro: 0, arqueiro: 0, curandeiro: 0, invocador: 0, bruto: 0, amaldicoador: 0 },
+      hp: 30,
+      deck: { mv: {}, at: {} }
+    };
+    const setPreset = (mode) => {
+      cfg.deck = { mv: {}, at: {} };
+      if (mode === 'basic' || mode === 'all') {
+        Object.entries(DEFAULT_DECK.mv).forEach(([k, n]) => { cfg.deck.mv[k] = n; });
+        Object.entries(DEFAULT_DECK.at).forEach(([k, n]) => { cfg.deck.at[k] = n; });
+      }
+      if (mode === 'new' || mode === 'all') {
+        Object.values(CARD_INFO).forEach((c) => { cfg.deck[c.type][c.id] = 1; });
+      }
+    };
+    setPreset('new');
+
+    const modal = document.createElement('div');
+    modal.id = 'dbgBattleModal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(10,12,11,.92);overflow-y:auto;padding:14px;color:#f0e6dc;font:13px/1.35 system-ui,sans-serif';
+
+    const renderModal = () => {
+      const totalFoes = Object.values(cfg.foes).reduce((a, b) => a + b, 0);
+      const totalMv = Object.values(cfg.deck.mv).reduce((a, b) => a + b, 0);
+      const totalAt = Object.values(cfg.deck.at).reduce((a, b) => a + b, 0);
+      const allMvIds = [...Object.keys(BASIC_CARDS).filter((k) => BASIC_CARDS[k].type === 'mv'), ...Object.values(CARD_INFO).filter((c) => c.type === 'mv').map((c) => c.id)];
+      const allAtIds = [...Object.keys(BASIC_CARDS).filter((k) => BASIC_CARDS[k].type === 'at'), ...Object.values(CARD_INFO).filter((c) => c.type === 'at').map((c) => c.id)];
+
+      const row = (label, val, attrs) =>
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;background:#241d1a;border:1px solid #4d3b32;border-radius:8px">'
+        + '<span>' + label + '</span>'
+        + '<span style="display:flex;align-items:center;gap:6px">'
+        + '<button type="button" data-d="-1" ' + attrs + ' style="width:28px;height:28px;border:1px solid #8a6b47;background:#3a2b20;color:#fff;border-radius:6px;font-weight:700">−</button>'
+        + '<b style="min-width:16px;text-align:center">' + val + '</b>'
+        + '<button type="button" data-d="1" ' + attrs + ' style="width:28px;height:28px;border:1px solid #8a6b47;background:#3a2b20;color:#fff;border-radius:6px;font-weight:700">+</button>'
+        + '</span></div>';
+
+      modal.innerHTML =
+        '<div style="max-width:460px;margin:0 auto;padding-bottom:60px">'
+        + '<h2 style="margin:0 0 8px;font-size:17px;color:#f0bd78">⚔️ Configurar luta de teste</h2>'
+        + '<div style="margin:10px 0 6px;font-weight:700">Inimigos (' + totalFoes + '/5)</div>'
+        + '<div style="display:grid;grid-template-columns:1fr;gap:5px">'
+        + SPAWN_POOL.map((k) => { const f = FOES[k]; return row(f.e + ' ' + f.n + ' <small style="color:#b09f92">(HP ' + f.hp + (f.armor ? ' · def ' + f.armor : '') + ' · mov ' + f.m + ')</small>', cfg.foes[k] || 0, 'data-foe="' + k + '"'); }).join('')
+        + '</div>'
+        + '<div style="margin:12px 0 6px;font-weight:700">Vida inicial: ' + cfg.hp + '</div>'
+        + '<div style="display:flex;gap:6px">'
+        + [10, 20, 30, 50].map((v) => '<button type="button" data-hp="' + v + '" style="flex:1;padding:7px;border:1px solid ' + (cfg.hp === v ? '#f0bd78' : '#4d3b32') + ';background:' + (cfg.hp === v ? '#6a3d27' : '#241d1a') + ';color:#fff;border-radius:7px;font-weight:600">' + v + '</button>').join('')
+        + '</div>'
+        + '<div style="margin:12px 0 6px;font-weight:700">Baralho (atalhos)</div>'
+        + '<div style="display:flex;gap:6px;margin-bottom:8px">'
+        + '<button type="button" data-preset="new" style="flex:1;padding:7px;border:1px solid #8a6b47;background:#3a2b20;color:#f6e6cf;border-radius:7px;font-size:12px">Só novas (12)</button>'
+        + '<button type="button" data-preset="all" style="flex:1;padding:7px;border:1px solid #8a6b47;background:#3a2b20;color:#f6e6cf;border-radius:7px;font-size:12px">Todas</button>'
+        + '<button type="button" data-preset="basic" style="flex:1;padding:7px;border:1px solid #8a6b47;background:#3a2b20;color:#f6e6cf;border-radius:7px;font-size:12px">Só básicas</button>'
+        + '</div>'
+        + '<div style="margin:8px 0 4px;color:#b09f92;font-size:12px">Movimento / Defesa (' + totalMv + ')</div>'
+        + '<div style="display:grid;grid-template-columns:1fr;gap:4px">'
+        + allMvIds.map((id) => row(cardLabel(id), cfg.deck.mv[id] || 0, 'data-deck="mv" data-cid="' + id + '"')).join('')
+        + '</div>'
+        + '<div style="margin:10px 0 4px;color:#b09f92;font-size:12px">Ataque (' + totalAt + ')</div>'
+        + '<div style="display:grid;grid-template-columns:1fr;gap:4px">'
+        + allAtIds.map((id) => row(cardLabel(id), cfg.deck.at[id] || 0, 'data-deck="at" data-cid="' + id + '"')).join('')
+        + '</div>'
+        + '<div style="display:flex;gap:8px;margin-top:14px">'
+        + '<button type="button" id="dbgCancel" style="flex:1;padding:12px;border:1px solid #4d3b32;background:#241d1a;color:#eee;border-radius:9px;font-weight:600">Cancelar</button>'
+        + '<button type="button" id="dbgGo" style="flex:2;padding:12px;border:0;background:#d88b45;color:#111;border-radius:9px;font-weight:800"' + (totalFoes === 0 || (totalMv + totalAt === 0) ? ' disabled' : '') + '>Iniciar combate</button>'
+        + '</div></div>';
+
+      modal.querySelectorAll('[data-foe]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.foe;
+          const delta = Number(b.dataset.d);
+          const next = Math.max(0, (cfg.foes[k] || 0) + delta);
+          const sum = totalFoes - (cfg.foes[k] || 0) + next;
+          if (sum <= 5) { cfg.foes[k] = next; renderModal(); }
+        };
+      });
+      modal.querySelectorAll('[data-deck]').forEach((b) => {
+        b.onclick = () => {
+          const t = b.dataset.deck;
+          const id = b.dataset.cid;
+          const delta = Number(b.dataset.d);
+          cfg.deck[t][id] = Math.max(0, Math.min(4, (cfg.deck[t][id] || 0) + delta));
+          renderModal();
+        };
+      });
+      modal.querySelectorAll('[data-hp]').forEach((b) => {
+        b.onclick = () => { cfg.hp = Number(b.dataset.hp); renderModal(); };
+      });
+      modal.querySelectorAll('[data-preset]').forEach((b) => {
+        b.onclick = () => { setPreset(b.dataset.preset); renderModal(); };
+      });
+      modal.querySelector('#dbgCancel').onclick = () => modal.remove();
+      modal.querySelector('#dbgGo').onclick = () => {
+        const enemyTypes = Object.entries(cfg.foes).flatMap(([k, n]) => Array.from({ length: n }, () => k));
+        if (!enemyTypes.length) return;
+        state.deck = { mv: { ...cfg.deck.mv }, at: { ...cfg.deck.at } };
+        state.playerHp = cfg.hp;
+        modal.remove();
+        startBattle(0, { enemyTypes, enemyHpBonus: 0, startHp: cfg.hp, deck: state.deck });
+      };
+    };
+
+    document.body.appendChild(modal);
+    renderModal();
+  }
+
+  function mountDebugBar() {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;right:8px;top:8px;z-index:60;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:92vw;background:#101713ee;border:1px solid #d88b45;border-radius:10px;padding:4px';
+    const mkBtn = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText = 'border:1px solid #8a6b47;background:#2f251b;color:#f6e6cf;border-radius:7px;padding:5px 8px;font:600 11px system-ui;cursor:pointer';
+      b.onclick = fn;
+      return b;
+    };
+    bar.appendChild(mkBtn('🗺️ Mapa', () => showScene('world')));
+    bar.appendChild(mkBtn('🕳️ Caverna', enterZone));
+    bar.appendChild(mkBtn('⚔️ Config. luta', openBattleDebugModal));
+    document.body.appendChild(bar);
+  }
+
+  RG.world.init({
+    isActive: () => state.scene === 'world',
+    onEnterVulcao: enterZone
+  });
+
+  RG.cave.init({
+    getState: () => state,
+    onLeaveZone: leaveZone,
+    onStartBattle: startBattle
+  });
+
+  // === Atalhos de teste via URL (ex.: ?scene=battle&foes=3&cards=all) ===
+  const hpParam = Number(params.get('hp'));
+  if (hpParam > 0) state.playerHp = Math.min(PLAYER_MAX_HP, hpParam);
+
+  const fireParam = Number(params.get('fire'));
+  if (fireParam > 0) state.essences.fire = fireParam;
+
+  const earthParam = Number(params.get('earth'));
+  if (earthParam > 0) state.essences.earth = earthParam;
+
+  if (params.get('cards') === 'all') giveAllCards();
+  if (params.get('debug') === '1') mountDebugBar();
+
+  const sceneParam = params.get('scene');
+  if (sceneParam === 'cave' || sceneParam === 'zone') {
+    enterZone();
+  } else if (sceneParam === 'battle') {
+    const foesParam = Number(params.get('foes'));
+    startBattle(0, {
+      enemyCount: foesParam > 0 ? Math.min(5, foesParam) : 2,
+      enemyHpBonus: 0
+    });
+  }
+
+  let last = 0;
+  function frame(t) {
+    const dt = Math.min(0.04, (t - last) / 1000 || 0);
+    last = t;
+    if (state.scene === 'world') {
+      RG.world.update(dt);
+      RG.world.draw();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

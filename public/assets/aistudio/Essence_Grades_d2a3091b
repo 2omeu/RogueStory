@@ -1,0 +1,40 @@
+﻿Essence Grades
+Design notes covering the grade system for Essences, its implications for Core advancement, Forge, Chain, and the economy of power in the world.
+The Problem
+Without a grade system, stronger practitioners can sweep weak manifestations endlessly to farm Essences and keep advancing without meaningful risk. Getting stronger would make it trivially easier to keep getting stronger, with no natural pressure toward more dangerous areas.
+The Solution: Graded Essences
+Essences carry grades that correspond directly to Core levels. The grade names mirror the Core level names:
+* Base Grade (Gradeless/Flint)
+* Amber Grade
+* Onyx Grade
+* Gold Grade
+* Jade Grade (Mountain exclusive)
+A practitioner needs matching-grade Essences to advance their Core to a given level. To fuel an Amber Core you need Amber Essence until the threshold, when you need a Onyx Essence to advance to Onyx Core. Once at Onyx, Amber Essences and below no longer compound toward advancement. They still replenish energy, but they do not progress the Core further.
+This means advancement requires facing increasingly dangerous areas rather than farming whatever Essence is nearest. The risk scales with the practitioner's ambition, not just their power.
+What Determines Essence Grade
+Two factors determine Essence grade: the Class of the transformed being generating the manifestation, and the time the essence has been under formation.
+Being Class sets the ceiling. A Class 3 being can never generate Grade 2 Essence regardless of how long it has been imprinting. Stronger beings generate more Essences but not automatically higher grades.
+Time determines how far the manifestation has advanced toward that ceiling. A powerful being that recently established itself in an area is dangerous but its Essences have not matured yet.
+Manifestations without an active transformed being as their anchor only generate Base Grade Essences.
+Transformed Being Classes
+Being Classes are not an imposed external taxonomy. They are the classification that in-world people would naturally develop to understand what grade of Essences a manifestation is capable of producing. Specialists who assess Being Class are a natural profession emerging from this practical necessity.
+The Mountain's Jade Monopoly
+Jade Grade Essences exist only inside the Mountain. This is not merely a practical scarcity. It is structural. The Mountain's ambient reality is what enables Jade-grade generation, not just the power of the being producing the Essence.
+Jade-Class beings do exist outside the Mountain: practitioners who reached Jade Core and later transformed after leaving the Mountain. However, even these beings cannot generate Jade Essences outside. Their manifestations are capped at Gold Grade. The Mountain ambient is the necessary condition for Jade Essence generation.
+Core Absorption Threshold
+Absorbing a higher-grade Essence directly into the Core is dangerous. The practitioner's energetic system is not built to process that level of energy. This is not an arbitrary restriction. The same logic that prevents dumping multiple Essences into the Core in rapid succession applies here: the system needs time to process and stabilize what it receives. A Gold Essence entering a Flint Core is an overload.
+The grade threshold applies to the Core only. It does not apply to Forge or Chain.
+Forge and Chain Have No Grade Threshold
+The existing mechanic already establishes that when the Core is processing an Essence, additional Essences encountered can be committed to Forge or Chain instead. The Core's processing state does not stop a practitioner from routing Essences elsewhere. This same logic extends to grade: the grade restriction is a Core absorption problem, not a universal system problem.
+Any practitioner can commit any grade Essence to Forge or Chain. The natural gate is surviving the area where high-grade Essences manifest, not the practitioner's Core level. A Flint practitioner who is skilled or fortunate enough to reach a Gold Essence area and survive can commit those Essences to their Forge and produce items well above their Core tier. The danger of the location is the honest barrier.
+Higher-grade Essences produce better Forge output and more Chain points regardless of who commits them. This creates genuine economic incentive for practitioners at any Core level to access dangerous areas.
+The Crafter Archetype
+The Forge threshold rule produces a distinct practitioner type: someone who does not advance their Core aggressively but develops exceptional skill at reaching dangerous areas, surviving them through evasion and cleverness rather than raw power, and committing high-grade Essences to Forge. Their combat capacity may be modest. Their Forge output may be extraordinary. The profession is high-risk by nature; there is no safe route to high-grade Essence areas regardless of Core level.
+The Hunt or Wait Dilemma
+Because Essence grade requires time to develop within a manifestation, killing a powerful transformed being prematurely destroys the potential of the source. The being may be Class 3 but if it arrived recently, its Essences are still Base Grade. Wait long enough and the manifestation matures toward Grade 3. Kill it now and the source collapses.
+This creates a genuine strategic and ethical tension. The soul inside that being may be someone's relative. The ethical obligation is to exorcise immediately. The economic incentive is to wait. Organizations with territorial control over powerful manifestations face this debate institutionally, not just individually. Some will protect high-Class beings deliberately under the guise of contested ethics. The Quiet Industry is only the most explicit version of a behavior that exists across many organizations in quieter forms.
+Implications for Seals
+Seals are acquired inside the Mountain through Essence investment. Mountain Essences are Jade Grade. This means Seal investment competes with the most valuable and scarce Essences in the world. The Liberation Tension sharpens: every Essence committed to a Seal inside the Mountain is not just a choice against pushing for the summit. It is a Jade Essence spent on a future life rather than the present trial.
+Sensitivity Seal Interaction
+The Sensitivity Seal develops the practitioner's ability to read Essence flows in the metaphysical landscape. With the grade system in place, detecting grade becomes a meaningful part of that skill. A practitioner with high Sensitivity can assess whether a manifestation has matured toward a specific grade before committing to the expedition. This is strategic intelligence that shortens dangerous scouting operations and allows informed resource allocation. The Seal's value increases proportionally with the grade system's importance.
+Design session document. All conclusions locked unless flagged otherwise.
