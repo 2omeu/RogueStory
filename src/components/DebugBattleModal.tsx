@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Minus, Plus, Swords, X } from 'lucide-react';
-import { ATKS, cloneDeck, DEFAULT_DECK, MOVES } from '../game/data/cards';
+import { ATKS, CARD_INFO, cloneDeck, DEFAULT_DECK, MOVES } from '../game/data/cards';
 import { CALDEIRA_ENEMIES } from '../game/data/enemies';
+import { BASIC_ESSENCE_POOLS } from '../game/data/progression';
 import type { BattleDebugConfig, DeckCounts } from '../game/types';
 
 interface DebugBattleModalProps {
@@ -12,6 +13,38 @@ interface DebugBattleModalProps {
 }
 
 const HP_OPTIONS = [10, 20, 30, 50];
+
+type CardFilter = 'all' | 'basic' | 'fire' | 'earth' | 'water' | 'wind' | 'hybrids';
+
+const FILTER_LABELS: Array<{ id: CardFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'basic', label: 'Starter' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'earth', label: 'Earth' },
+  { id: 'water', label: 'Water' },
+  { id: 'wind', label: 'Wind' },
+  { id: 'hybrids', label: 'Hybrids' },
+];
+
+const STARTER_IDS = new Set(['run', 'jump', 'guard', 'strike', 'shove', 'throw_kunai']);
+const HYBRID_RECIPES = new Set(['fe', 'ef', 'fw', 'fa', 'ew', 'wa']);
+
+function cardMatchesFilter(id: string, filter: CardFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'basic') return STARTER_IDS.has(id);
+  const info = CARD_INFO[id];
+  if (filter === 'hybrids') return Boolean(info && HYBRID_RECIPES.has(info.recipe));
+
+  const poolMatch = BASIC_ESSENCE_POOLS[filter].some((c) => c.cardId === id);
+  if (poolMatch) return true;
+
+  if (!info) return false;
+  if (filter === 'fire') return info.recipe.includes('f');
+  if (filter === 'earth') return info.recipe.includes('e');
+  if (filter === 'water') return info.recipe.includes('w');
+  if (filter === 'wind') return info.recipe.includes('a');
+  return false;
+}
 
 function buildAllCardsDeck(): DeckCounts {
   const mv: Record<string, number> = {};
@@ -33,6 +66,7 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
   const [foes, setFoes] = useState<Record<string, number>>({ guardian: 1 });
   const [hp, setHp] = useState(20);
   const [deck, setDeck] = useState<DeckCounts>(() => cloneDeck(DEFAULT_DECK));
+  const [filter, setFilter] = useState<CardFilter>('all');
 
   if (!open) return null;
 
@@ -58,12 +92,15 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
     });
   };
 
+  const visibleMoves = Object.keys(MOVES).filter((k) => k !== 'walk' && cardMatchesFilter(k, filter));
+  const visibleAtks = Object.keys(ATKS).filter((k) => cardMatchesFilter(k, filter));
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-amber-200/20 bg-[#1a1512] shadow-2xl">
+      <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-amber-200/20 bg-[#1a1512] shadow-2xl">
         <div className="flex items-center justify-between border-b border-amber-200/10 px-5 py-3.5">
           <div>
-            <h2 className="font-display text-lg text-amber-50">Combat & Scene Test</h2>
+            <h2 className="font-display text-lg text-amber-50">Combat &amp; Scene Test</h2>
             <p className="text-xs text-stone-400">Configure up to 5 foes, starting HP, and deck composition</p>
           </div>
           <button
@@ -88,7 +125,7 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
               }}
               className="cursor-pointer rounded border border-stone-700 bg-[#221c18] px-3 py-1.5 text-stone-200 hover:border-amber-300/50"
             >
-              World Map
+              Continent Map
             </button>
             <button
               type="button"
@@ -98,7 +135,7 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
               }}
               className="cursor-pointer rounded border border-stone-700 bg-[#221c18] px-3 py-1.5 text-stone-200 hover:border-amber-300/50"
             >
-              Caldera Cave
+              Active Site
             </button>
           </div>
 
@@ -123,7 +160,10 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
                     className="flex items-center justify-between rounded-lg border border-stone-700/60 bg-[#211b17] px-3 py-2"
                   >
                     <div>
-                      <div className="font-medium text-stone-100">{f.n}</div>
+                      <div className="font-medium text-stone-100">
+                        {f.n}
+                        {f.isBoss ? ' (Boss)' : ''}
+                      </div>
                       <div className="font-mono-num text-[10px] text-stone-400">
                         HP {f.hp} {f.armor ? `· Arm ${f.armor}` : ''}
                       </div>
@@ -195,45 +235,61 @@ export function DebugBattleModal({ open, onClose, onLaunchBattle, onJumpScene }:
             </div>
           </div>
 
+          {/* Element Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-stone-800 pt-3">
+            {FILTER_LABELS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`cursor-pointer rounded border px-2.5 py-1 text-[11px] font-medium transition ${
+                  filter === tab.id
+                    ? 'border-amber-300 bg-[#382818] text-amber-100'
+                    : 'border-stone-700 bg-[#201a16] text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           {/* Per-card counts */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <div className="mb-1.5 font-medium text-sky-300">Movement & Defense</div>
+              <div className="mb-1.5 font-medium text-sky-300">Movement &amp; Defense ({visibleMoves.length})</div>
               <div className="space-y-1">
-                {Object.keys(MOVES)
-                  .filter((k) => k !== 'walk')
-                  .map((k) => {
-                    const count = deck.mv[k] ?? 0;
-                    return (
-                      <div key={k} className="flex items-center justify-between rounded bg-[#211b17] px-2.5 py-1">
-                        <span>{MOVES[k].n}</span>
-                        <div className="flex items-center gap-1.5 font-mono-num">
-                          <button
-                            type="button"
-                            onClick={() => adjustCard('mv', k, -1)}
-                            className="cursor-pointer px-1 text-stone-400 hover:text-stone-100"
-                          >
-                            −
-                          </button>
-                          <span className="w-3 text-center text-amber-200">{count}</span>
-                          <button
-                            type="button"
-                            onClick={() => adjustCard('mv', k, 1)}
-                            className="cursor-pointer px-1 text-stone-400 hover:text-stone-100"
-                          >
-                            +
-                          </button>
-                        </div>
+                {visibleMoves.map((k) => {
+                  const count = deck.mv[k] ?? 0;
+                  return (
+                    <div key={k} className="flex items-center justify-between rounded bg-[#211b17] px-2.5 py-1">
+                      <span>{MOVES[k].n}</span>
+                      <div className="flex items-center gap-1.5 font-mono-num">
+                        <button
+                          type="button"
+                          onClick={() => adjustCard('mv', k, -1)}
+                          className="cursor-pointer px-1 text-stone-400 hover:text-stone-100"
+                        >
+                          −
+                        </button>
+                        <span className="w-3 text-center text-amber-200">{count}</span>
+                        <button
+                          type="button"
+                          onClick={() => adjustCard('mv', k, 1)}
+                          className="cursor-pointer px-1 text-stone-400 hover:text-stone-100"
+                        >
+                          +
+                        </button>
                       </div>
-                    );
-                  })}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             <div>
-              <div className="mb-1.5 font-medium text-orange-300">Attacks</div>
+              <div className="mb-1.5 font-medium text-orange-300">Attacks ({visibleAtks.length})</div>
               <div className="space-y-1">
-                {Object.keys(ATKS).map((k) => {
+                {visibleAtks.map((k) => {
                   const count = deck.at[k] ?? 0;
                   return (
                     <div key={k} className="flex items-center justify-between rounded bg-[#211b17] px-2.5 py-1">

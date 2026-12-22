@@ -1,16 +1,35 @@
-import { BookOpen, Flame, Play } from 'lucide-react';
+import { BookOpen, Flame, Maximize2, Minimize2, Play } from 'lucide-react';
 import type { ArchiveState } from '../game/types';
 
 interface TitleScreenProps {
   archive: ArchiveState;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
   onStart: () => void;
   onOpenCodex: () => void;
   onOpenDebug: () => void;
 }
 
-export function TitleScreen({ archive, onStart, onOpenCodex, onOpenDebug }: TitleScreenProps) {
+export function TitleScreen({
+  archive,
+  isFullscreen,
+  onToggleFullscreen,
+  onStart,
+  onOpenCodex,
+  onOpenDebug,
+}: TitleScreenProps) {
   return (
-    <div className="relative flex min-h-screen flex-1 flex-col items-center justify-center overflow-hidden bg-[#120f0d] px-6 py-12 text-stone-100">
+    <div className="relative flex min-h-[100dvh] flex-1 flex-col items-center justify-center overflow-hidden bg-[#120f0d] px-6 py-12 text-stone-100">
+      <button
+        type="button"
+        onClick={onToggleFullscreen}
+        title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+        aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+        className="absolute top-3 right-3 z-20 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-amber-200/15 bg-[#1b1511]/85 text-stone-300 transition hover:border-amber-300/40 hover:text-amber-100"
+      >
+        {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+      </button>
+
       {/* Atmospheric caldera glow */}
       <div
         className="pointer-events-none absolute inset-0"
@@ -26,11 +45,11 @@ export function TitleScreen({ archive, onStart, onOpenCodex, onOpenDebug }: Titl
         </div>
 
         <h1 className="font-display text-4xl font-semibold tracking-wider text-amber-50 sm:text-5xl">
-          Ashen Ascent
+          Rogue Story
         </h1>
 
         <p className="mt-4 max-w-md text-sm leading-relaxed text-stone-300">
-          Awaken beneath the Birth-Tree, cross the ashlands to the Caldera, and weave Hearth and Season into tactical survival.
+          Awaken beneath a Birth-Tree, gather the four Elemental Keys across isolated regions, and ascend the Central Mountain toward Immortal Liberation.
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -68,7 +87,14 @@ export function TitleScreen({ archive, onStart, onOpenCodex, onOpenDebug }: Titl
           <span className="text-stone-600">·</span>
           <span>Best Depth {archive.bestDepth}</span>
           <span className="text-stone-600">·</span>
-          <span>Seals {archive.seals.length}/4</span>
+          <span>
+            Memory{' '}
+            {archive.discoveredEnemies.length +
+              archive.discoveredEssences.length +
+              archive.discoveredLocations.length +
+              archive.discoveredMorphologies.length +
+              archive.discoveredCards.length}
+          </span>
         </div>
       </div>
     </div>

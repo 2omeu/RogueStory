@@ -1,18 +1,26 @@
 import { useState } from 'react';
-import { Flame, Mountain, RotateCcw } from 'lucide-react';
-import { SOUL_SEALS } from '../game/data/progression';
-import type { ArchiveState, RunStats } from '../game/types';
+import { Droplets, Flame, Mountain, RotateCcw, Wind } from 'lucide-react';
+import type { ArchiveState, EssenceElement, RunStats } from '../game/types';
 
 interface ReincarnationModalProps {
   stats: RunStats;
   archive: ArchiveState;
-  onPlayAgain: (birthAffinity: 'blank' | 'fire' | 'earth') => void;
+  onPlayAgain: (birthAffinity: 'blank' | EssenceElement) => void;
 }
 
 export function ReincarnationModal({ stats, archive, onPlayAgain }: ReincarnationModalProps) {
-  const [birthPick, setBirthPick] = useState<'blank' | 'fire' | 'earth'>('blank');
+  const [birthPick, setBirthPick] = useState<'blank' | EssenceElement>('blank');
   const unlockedFireBirth = archive.karmaFire >= 2;
   const unlockedEarthBirth = archive.karmaEarth >= 2;
+  const unlockedWaterBirth = (archive.karmaWater ?? 0) >= 2;
+  const unlockedWindBirth = (archive.karmaWind ?? 0) >= 2;
+  const anyUnlocked = unlockedFireBirth || unlockedEarthBirth || unlockedWaterBirth || unlockedWindBirth;
+  const memoryCount =
+    archive.discoveredEnemies.length +
+    archive.discoveredEssences.length +
+    archive.discoveredLocations.length +
+    archive.discoveredMorphologies.length +
+    archive.discoveredCards.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
@@ -20,7 +28,7 @@ export function ReincarnationModal({ stats, archive, onPlayAgain }: Reincarnatio
         <div className="text-xs font-medium tracking-wider text-amber-400 uppercase">The Cycle Continues</div>
         <h2 className="font-display mt-1 text-2xl text-amber-50">Reborn at the Birth-Tree</h2>
         <p className="mt-2 text-xs leading-relaxed text-stone-300">
-          Your vessel broke inside the Caldera, yet your Soul Seals and Karma endure for the next emergence.
+          Your vessel broke on the Continent, yet your Memory endures as you return to a Birth-Tree.
         </p>
 
         <div className="mt-5 grid grid-cols-2 gap-2.5 text-left font-mono-num text-xs">
@@ -37,34 +45,33 @@ export function ReincarnationModal({ stats, archive, onPlayAgain }: Reincarnatio
             <div className="mt-0.5 text-base font-semibold text-amber-100">{stats.essencesAbsorbed}</div>
           </div>
           <div className="rounded-lg border border-stone-700/60 bg-[#221c18] p-3">
-            <div className="text-stone-400">Soul Seals</div>
-            <div className="mt-0.5 text-base font-semibold text-emerald-300">
-              {archive.seals.length}/{Object.keys(SOUL_SEALS).length}
-            </div>
+            <div className="text-stone-400">Memory Recorded</div>
+            <div className="mt-0.5 text-base font-semibold text-emerald-300">{memoryCount}</div>
           </div>
         </div>
 
         {/* Karmic Birth-Tree Selection unlocked through karma */}
-        {(unlockedFireBirth || unlockedEarthBirth) && (
+        {anyUnlocked && (
           <div className="mt-4 rounded-lg border border-amber-300/20 bg-[#211a15] p-3 text-left">
-            <div className="mb-2 text-[11px] font-medium text-amber-200">
-              Choose Next Birth-Tree (Fire Karma {archive.karmaFire} · Earth Karma {archive.karmaEarth})
+            <div className="mb-2 font-mono-num text-[11px] font-medium text-amber-200">
+              Next Birth-Tree · Fire {archive.karmaFire} · Earth {archive.karmaEarth} · Water {archive.karmaWater ?? 0} · Wind{' '}
+              {archive.karmaWind ?? 0}
             </div>
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            <div className="grid grid-cols-5 gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setBirthPick('blank')}
-                className={`cursor-pointer rounded border px-2 py-1.5 font-medium ${
+                className={`cursor-pointer rounded border px-1.5 py-1.5 font-medium ${
                   birthPick === 'blank' ? 'border-amber-300 bg-[#38291c] text-amber-100' : 'border-stone-700 bg-[#181310] text-stone-400'
                 }`}
               >
-                Unshaped
+                Random
               </button>
               <button
                 type="button"
                 disabled={!unlockedFireBirth}
                 onClick={() => setBirthPick('fire')}
-                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-2 py-1.5 font-medium disabled:opacity-35 ${
+                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-1.5 font-medium disabled:opacity-35 ${
                   birthPick === 'fire' ? 'border-orange-400 bg-[#3a2014] text-orange-100' : 'border-stone-700 bg-[#181310] text-stone-400'
                 }`}
               >
@@ -74,11 +81,31 @@ export function ReincarnationModal({ stats, archive, onPlayAgain }: Reincarnatio
                 type="button"
                 disabled={!unlockedEarthBirth}
                 onClick={() => setBirthPick('earth')}
-                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-2 py-1.5 font-medium disabled:opacity-35 ${
+                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-1.5 font-medium disabled:opacity-35 ${
                   birthPick === 'earth' ? 'border-amber-300 bg-[#2f2519] text-amber-100' : 'border-stone-700 bg-[#181310] text-stone-400'
                 }`}
               >
                 <Mountain className="h-3 w-3" /> Earth
+              </button>
+              <button
+                type="button"
+                disabled={!unlockedWaterBirth}
+                onClick={() => setBirthPick('water')}
+                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-1.5 font-medium disabled:opacity-35 ${
+                  birthPick === 'water' ? 'border-sky-400 bg-[#142a38] text-sky-100' : 'border-stone-700 bg-[#181310] text-stone-400'
+                }`}
+              >
+                <Droplets className="h-3 w-3" /> Water
+              </button>
+              <button
+                type="button"
+                disabled={!unlockedWindBirth}
+                onClick={() => setBirthPick('wind')}
+                className={`flex cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-1.5 font-medium disabled:opacity-35 ${
+                  birthPick === 'wind' ? 'border-teal-400 bg-[#132c28] text-teal-100' : 'border-stone-700 bg-[#181310] text-stone-400'
+                }`}
+              >
+                <Wind className="h-3 w-3" /> Wind
               </button>
             </div>
           </div>

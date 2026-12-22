@@ -1,10 +1,11 @@
 import { ENEMY_ENERGY, GRID_SIZE, OBS, STATUS_META } from '../data/cards';
-import { getEnemyCards, getEnemyDef } from '../data/enemies';
+import { foeElementName, getEnemyCards, getEnemyDef, tintEnemySvg } from '../data/enemies';
 import type {
   BattleFoe,
   BattleState,
   DeckPile,
   EnemyCardDef,
+  EssenceElement,
   HandCard,
   Point,
   StatusKey,
@@ -90,19 +91,19 @@ export const statusText = (st?: StatusMap): string =>
 export const effectiveSpeed = (u: { st?: StatusMap }, v: number) =>
   Math.max(0, v - ((u.st?.slow ?? 0) > 0 ? 1 : 0));
 
-export const effectiveDamage = (u: { st?: StatusMap } | null, d: number) =>
-  d <= 0 ? 0 : Math.max(0, d - ((u?.st?.weak ?? 0) > 0 ? 1 : 0));
+export const effectiveDamage = (u: { st?: StatusMap; weakPower?: number } | null, d: number) =>
+  d <= 0 ? 0 : Math.max(0, d - ((u?.st?.weak ?? 0) > 0 ? (u?.weakPower ?? 1) : 0));
 
 export const effectiveRange = (u: { st?: StatusMap } | null, r?: number) =>
   (u?.st?.blinded ?? 0) > 0 ? Math.min(r ?? 1, 1) : r ?? 1;
 
-export const entityName = (e: { t: string }): string => {
+export const entityName = (e: { t: string; element?: EssenceElement }): string => {
   const f = getEnemyDef(e.t);
-  if (f) return f.n;
+  if (f) return foeElementName(e.t, e.element);
   return OBS[e.t as 'stone' | 'stalagmite']?.n ?? e.t;
 };
 
-export const foeAvatar = (f: BattleFoe): string => getEnemyDef(f.t)?.svg ?? '?';
+export const foeAvatar = (f: BattleFoe): string => tintEnemySvg(f.t, f.element);
 
 export const obsAt = (G: BattleState, x: number, y: number) =>
   G.obs.some((o) => o.x === x && o.y === y && o.hp > 0);
@@ -168,11 +169,21 @@ export function addFloat(
   if (flash) G.flash[`${x},${y}`] = flash;
 }
 
-export function addStatus(G: BattleState, u: { x: number; y: number; st: StatusMap }, st: StatusMap) {
+export function addStatus(
+  G: BattleState,
+  u: { x: number; y: number; st: StatusMap; weakPower?: number },
+  st: StatusMap,
+  weakPower = 1,
+) {
   for (const [k, val] of Object.entries(st) as Array<[StatusKey, number]>) {
     if (!val) continue;
     u.st[k] = (u.st[k] ?? 0) + val;
-    addFloat(G, u.x, u.y, `+${val} ${STATUS_META[k].label}`, 'm');
+    if (k === 'weak') {
+      u.weakPower = Math.max(u.weakPower ?? 1, weakPower);
+      addFloat(G, u.x, u.y, `+${val} Weak (-${u.weakPower})`, 'm');
+    } else {
+      addFloat(G, u.x, u.y, `+${val} ${STATUS_META[k].label}`, 'm');
+    }
   }
 }
 
@@ -194,17 +205,55 @@ export function tickStatuses(G: BattleState, u: { x: number; y: number; hp: numb
   if ((s.slow ?? 0) > 0) s.slow = s.slow! - 1;
   if ((s.stunned ?? 0) > 0) s.stunned = s.stunned! - 1;
   if ((s.blinded ?? 0) > 0) s.blinded = s.blinded! - 1;
-  if ((s.weak ?? 0) > 0) s.weak = s.weak! - 1;
+}
+
+export function tickEndOfTurnStatuses(u: { st: StatusMap; weakPower?: number }) {
+  if ((u.st.weak ?? 0) > 0) {
+    u.st.weak = u.st.weak! - 1;
+    if (u.st.weak <= 0) {
+      delete u.st.weak;
+      delete u.weakPower;
+    }
+  }
+}
+
+export function healPlayer(G: BattleState, amount: number, x = G.p.x, y = G.p.y): number {
+  if (amount <= 0) return 0;
+  const maxHp = G.mods?.maxHp ?? 20;
+  const before = G.p.hp;
+  G.p.hp = Math.min(maxHp, G.p.hp + amount);
+  const gained = G.p.hp - before;
+  if (gained > 0) {
+    addFloat(G, x, y, `+${gained} HP`, 'g');
+  }
+  return gained;
+}
+
+export function cleansePlayer(G: BattleState, x = G.p.x, y = G.p.y): boolean {
+  const keys: StatusKey[] = ['slow', 'stunned', 'bleeding', 'poisoned', 'blinded', 'weak'];
+  let removed = false;
+  for (const k of keys) {
+    if ((G.p.st[k] ?? 0) > 0) {
+      delete G.p.st[k];
+      removed = true;
+    }
+  }
+  if (removed) {
+    delete G.p.weakPower;
+    addFloat(G, x, y, 'Cleansed', 'g');
+  }
+  return removed;
 }
 
 export function hurtEntity(
   G: BattleState,
-  e: { t: string; x: number; y: number; hp: number; armor?: number },
+  e: { t: string; x: number; y: number; hp: number; armor?: number; tempArmor?: number; element?: EssenceElement },
   amount: number,
   tag?: string,
+  brk?: boolean,
 ): number {
   const isFoe = !!getEnemyDef(e.t);
-  const armor = isFoe ? (e.armor ?? 0) : 0;
+  const armor = isFoe && !brk ? (e.armor ?? 0) + (e.tempArmor ?? 0) : 0;
   const absorbed = Math.min(amount, armor);
   const dmg = Math.max(0, amount - absorbed);
   e.hp -= dmg;
@@ -254,26 +303,36 @@ export function makeFoe(
   key: string,
   x: number,
   y: number,
-  { hpBonus = 0, owner }: { hpBonus?: number; owner?: number } = {},
+  {
+    hpBonus = 0,
+    armorBonus = 0,
+    owner,
+    element,
+  }: { hpBonus?: number; armorBonus?: number; owner?: number; element?: EssenceElement } = {},
 ): BattleFoe {
   const def = getEnemyDef(key);
   if (!def) {
     throw new Error(`Unknown enemy key: ${key}`);
   }
   const hp = def.hp + hpBonus;
+  const maxEn = def.maxEn ?? ENEMY_ENERGY.max;
+  const startEn = def.isBoss ? Math.min(maxEn, ENEMY_ENERGY.start + 1) : ENEMY_ENERGY.start;
   const foe: BattleFoe = {
     t: key,
     x,
     y,
     hp,
     maxHp: hp,
-    armor: def.armor || 0,
+    armor: (def.armor || 0) + armorBonus,
+    tempArmor: 0,
+    tempArmorTurns: 0,
+    element,
     u: nextUid(),
-    draw: shuffle(getEnemyCards(key).map((c) => ({ ...c, uid: nextUid() }))),
+    draw: shuffle(getEnemyCards(key, element).map((c) => ({ ...c, uid: nextUid() }))),
     disc: [],
     hand: [],
-    en: ENEMY_ENERGY.start,
-    maxEn: ENEMY_ENERGY.max,
+    en: startEn,
+    maxEn,
     cooldowns: {},
     st: {},
   };

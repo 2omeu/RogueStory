@@ -1,6 +1,6 @@
 import { sound } from '../audio';
 import { PLAYER_SVG } from '../data/enemies';
-import type { Point } from '../types';
+import type { EssenceElement, Point } from '../types';
 
 function getVfxLayer(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
@@ -52,7 +52,12 @@ export function spawnMoveTrail(svgOrGlyph: string, points: Point[]) {
   });
 }
 
-export function spawnVfx(kind: 'slash' | 'impact' | 'explosion' | 'fire' | 'shield' | 'smoke' | 'heal' | 'quake', x: number, y: number, color?: string) {
+export function spawnVfx(
+  kind: 'slash' | 'impact' | 'explosion' | 'fire' | 'shield' | 'smoke' | 'heal' | 'quake' | 'splash' | 'cyclone',
+  x: number,
+  y: number,
+  color?: string,
+) {
   const pos = cellRect(x, y);
   const layer = getVfxLayer();
   if (!pos || !layer) return;
@@ -65,7 +70,7 @@ export function spawnVfx(kind: 'slash' | 'impact' | 'explosion' | 'fire' | 'shie
       ? 2.6
       : kind === 'explosion'
         ? 1.35
-        : kind === 'smoke'
+        : kind === 'smoke' || kind === 'cyclone' || kind === 'splash'
           ? 1.25
           : kind === 'shield'
             ? 1.1
@@ -81,6 +86,10 @@ export function spawnVfx(kind: 'slash' | 'impact' | 'explosion' | 'fire' | 'shie
     el.innerHTML = `<svg viewBox="0 0 64 64"><path d="M10 54 Q34 32 54 10" stroke="${color || '#7cf0ff'}" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M14 50 Q34 32 50 14" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`;
   } else if (kind === 'fire') {
     el.innerHTML = `<svg viewBox="0 0 64 64" width="${Math.round(sz * 0.72)}" height="${Math.round(sz * 0.72)}"><path d="M32 6 Q52 26 46 46 Q41 58 32 58 Q23 58 18 46 Q12 26 32 6 Z" fill="#ff6b2b"/><path d="M32 20 Q42 32 38 48 Q32 54 26 48 Q22 32 32 20 Z" fill="#ffd166"/></svg>`;
+  } else if (kind === 'splash') {
+    el.innerHTML = `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="18" fill="none" stroke="${color || '#38bdf8'}" stroke-width="4" opacity="0.9"/><path d="M16 26 Q32 10 48 26 M12 38 Q32 54 52 38" fill="none" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><circle cx="14" cy="18" r="3" fill="#7dd3fc"/><circle cx="50" cy="18" r="3" fill="#7dd3fc"/><circle cx="20" cy="50" r="2.6" fill="#38bdf8"/><circle cx="46" cy="50" r="2.6" fill="#38bdf8"/></svg>`;
+  } else if (kind === 'cyclone') {
+    el.innerHTML = `<svg viewBox="0 0 64 64"><path d="M32 10 C48 10 54 26 42 34 C32 40 20 34 22 24 C24 16 36 16 40 24" fill="none" stroke="${color || '#5eead4'}" stroke-width="4.2" stroke-linecap="round"/><path d="M16 44 C26 56 48 52 52 36" fill="none" stroke="#ccfbf1" stroke-width="3" stroke-linecap="round"/></svg>`;
   }
 
   layer.appendChild(el);
@@ -89,15 +98,20 @@ export function spawnVfx(kind: 'slash' | 'impact' | 'explosion' | 'fire' | 'shie
       ? 580
       : kind === 'explosion'
         ? 540
-        : kind === 'smoke'
-          ? 560
+        : kind === 'smoke' || kind === 'cyclone' || kind === 'splash'
+          ? 520
           : kind === 'fire' || kind === 'heal'
             ? 500
             : 400;
   window.setTimeout(() => el.remove(), ttl);
 }
 
-export function spawnProjectile(kind: 'magma' | 'arrow' | 'kunai' | 'lob', from: Point, to: Point, color?: string) {
+export function spawnProjectile(
+  kind: 'magma' | 'arrow' | 'kunai' | 'lob' | 'water_jet' | 'gale_bolt',
+  from: Point,
+  to: Point,
+  color?: string,
+) {
   const a = cellRect(from.x, from.y);
   const b = cellRect(to.x, to.y);
   const layer = getVfxLayer();
@@ -114,6 +128,12 @@ export function spawnProjectile(kind: 'magma' | 'arrow' | 'kunai' | 'lob', from:
   } else if (kind === 'kunai') {
     el.innerHTML =
       '<svg viewBox="0 0 32 12"><circle cx="3.5" cy="6" r="2.2" fill="none" stroke="#94a3b8" stroke-width="1.6"/><line x1="5.7" y1="6" x2="12" y2="6" stroke="#475569" stroke-width="2.6" stroke-linecap="round"/><polygon points="11.5,1.8 31,6 11.5,10.2 14,6" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9"/><line x1="14.5" y1="6" x2="29" y2="6" stroke="#f8fafc" stroke-width="0.9" opacity="0.85"/></svg>';
+  } else if (kind === 'water_jet') {
+    el.innerHTML =
+      '<svg viewBox="0 0 38 14"><path d="M2 7 Q14 2 28 7 Q14 12 2 7 Z" fill="#38bdf8"/><path d="M12 7 L36 7" stroke="#e0f2fe" stroke-width="3" stroke-linecap="round"/></svg>';
+  } else if (kind === 'gale_bolt') {
+    el.innerHTML =
+      '<svg viewBox="0 0 38 16"><path d="M2 10 Q16 2 34 8 Q18 14 2 10 Z" fill="none" stroke="#5eead4" stroke-width="3" stroke-linecap="round"/><path d="M8 5 Q22 8 34 8" fill="none" stroke="#ccfbf1" stroke-width="2" stroke-linecap="round"/></svg>';
   }
 
   layer.appendChild(el);
@@ -206,54 +226,87 @@ export function spawnJumpArc(from: Point, to: Point, onHideChange: (hidden: bool
 }
 
 interface VfxProfile {
-  proj?: 'magma' | 'arrow' | 'kunai';
-  hit: 'slash' | 'impact' | 'explosion' | 'fire' | 'smoke' | 'heal' | 'quake';
+  proj?: 'magma' | 'arrow' | 'kunai' | 'water_jet' | 'gale_bolt';
+  hit: 'slash' | 'impact' | 'explosion' | 'fire' | 'smoke' | 'heal' | 'quake' | 'splash' | 'cyclone';
   color: string;
   shake: boolean;
   quake?: boolean;
 }
 
-function attackVfxProfile(name: string, meta?: { line?: boolean; lob?: boolean }): VfxProfile {
+const ELEMENT_VFX_COLOR: Record<EssenceElement, string> = {
+  fire: '#ff6b2b',
+  earth: '#e7b84b',
+  water: '#38bdf8',
+  wind: '#5eead4',
+};
+
+function attackVfxProfile(
+  name: string,
+  meta?: { line?: boolean; lob?: boolean; element?: EssenceElement },
+): VfxProfile {
   const n = name.toLowerCase();
-  if (n.includes('eruption') || n.includes('blast') || n.includes('bomb') || n.includes('charge')) {
-    return { hit: 'explosion', color: '#ff6b2b', shake: true };
+  const applyEl = (prof: VfxProfile): VfxProfile =>
+    meta?.element ? { ...prof, color: ELEMENT_VFX_COLOR[meta.element] } : prof;
+
+  if (n.includes('jade judgement')) {
+    return { proj: 'gale_bolt', hit: 'explosion', color: '#6ee7b7', shake: true };
   }
-  if (n.includes('magma')) return { proj: 'magma', hit: 'fire', color: '#ff6b2b', shake: true };
-  if (n.includes('flare')) return { proj: 'magma', hit: 'fire', color: '#ff8c42', shake: false };
-  if (n.includes('smoke') || n.includes('ash cloud') || n.includes('ash bomb')) {
-    return { hit: 'smoke', color: '#cbd5e1', shake: false };
+  if (n.includes('eruption') || n.includes('blast') || n.includes('bomb') || n.includes('charge') || n.includes('crown flare')) {
+    return applyEl({ hit: 'explosion', color: '#ff6b2b', shake: true });
   }
-  if (n.includes('mend') || n.includes('heal')) return { hit: 'heal', color: '#52bd84', shake: false };
-  if (n.includes('gas')) return { hit: 'impact', color: '#70e07b', shake: false };
+  if (n.includes('hydro') || n.includes('undertow') || n.includes('squall') || n.includes('tidal')) {
+    return applyEl({ proj: 'water_jet', hit: 'splash', color: '#38bdf8', shake: false });
+  }
+  if (n.includes('geyser') || n.includes('cloudburst')) {
+    return applyEl({ hit: 'splash', color: '#38bdf8', shake: n.includes('geyser') });
+  }
+  if (n.includes('cyclone') || n.includes('gust') || n.includes('vacuum') || n.includes('backdraft') || n.includes('gale')) {
+    return applyEl({ proj: n.includes('vacuum') || n.includes('backdraft') || n.includes('gale') ? 'gale_bolt' : undefined, hit: 'cyclone', color: '#5eead4', shake: false });
+  }
+  if (n.includes('firestorm') || n.includes('cinder') || n.includes('flame')) {
+    return applyEl({ proj: meta?.line ? 'magma' : undefined, hit: 'fire', color: '#fb923c', shake: true });
+  }
+  if (n.includes('magma')) return applyEl({ proj: 'magma', hit: 'fire', color: '#ff6b2b', shake: true });
+  if (n.includes('flare')) return applyEl({ proj: 'magma', hit: 'fire', color: '#ff8c42', shake: false });
+  if (n.includes('scald') || n.includes('smoke') || n.includes('ash cloud') || n.includes('ash bomb')) {
+    return applyEl({ hit: 'smoke', color: '#cbd5e1', shake: false });
+  }
+  if (n.includes('mend') || n.includes('heal') || n.includes('breath')) return { hit: 'heal', color: '#52bd84', shake: false };
+  if (n.includes('mud') || n.includes('bog') || n.includes('gas')) return applyEl({ proj: n.includes('bog') ? 'water_jet' : undefined, hit: 'impact', color: '#84cc16', shake: false });
   if (n.includes('kunai')) {
-    return { proj: 'kunai', hit: 'slash', color: '#cbd5e1', shake: false };
+    return applyEl({ proj: 'kunai', hit: 'slash', color: '#cbd5e1', shake: false });
   }
   if (n.includes('arrow') || n.includes('shot') || meta?.line) {
-    return { proj: 'arrow', hit: 'impact', color: '#ffd166', shake: false };
+    return applyEl({ proj: meta?.element === 'water' ? 'water_jet' : meta?.element === 'wind' ? 'gale_bolt' : meta?.element === 'fire' ? 'magma' : 'arrow', hit: 'impact', color: '#ffd166', shake: false });
   }
-  if (n.includes('boulder') || n.includes('stone') || n.includes('rock')) {
-    return { hit: 'impact', color: '#d4b483', shake: true };
+  if (n.includes('boulder') || n.includes('stone') || n.includes('rock') || n.includes('summit')) {
+    return applyEl({ hit: 'impact', color: '#d4b483', shake: true });
   }
-  if (n.includes('slash') || n.includes('shard') || n.includes('stab') || n.includes('lunge') || n.includes('thrust')) {
-    return { hit: 'slash', color: n.includes('shard') ? '#ff5d6c' : '#7cf0ff', shake: false };
+  if (n.includes('slash') || n.includes('shard') || n.includes('stab') || n.includes('lunge') || n.includes('thrust') || n.includes('cleave')) {
+    return applyEl({ hit: 'slash', color: n.includes('shard') ? '#fb7185' : n.includes('slash') ? '#fb923c' : '#7cf0ff', shake: false });
   }
   if (n.includes('tremor') || n.includes('quake')) {
-    return { hit: 'quake', color: '#e6b86a', shake: true, quake: true };
+    return applyEl({ hit: 'quake', color: '#e6b86a', shake: true, quake: true });
   }
   if (n.includes('crush') || n.includes('slam')) {
-    return { hit: 'impact', color: '#f0b93c', shake: true };
+    return applyEl({ hit: 'impact', color: '#f0b93c', shake: true });
   }
-  return { hit: 'impact', color: '#ffd166', shake: false };
+  return applyEl({ hit: 'impact', color: '#ffd166', shake: false });
 }
 
-export function playAttackVfx(name: string, from: Point | null, tiles: Point[], meta?: { line?: boolean; lob?: boolean }) {
+export function playAttackVfx(
+  name: string,
+  from: Point | null,
+  tiles: Point[],
+  meta?: { line?: boolean; lob?: boolean; element?: EssenceElement },
+) {
   if (!tiles.length) return;
   const p = attackVfxProfile(name, meta);
   const target = tiles[0];
   if (p.hit === 'explosion') sound.explosion();
   else if (p.hit === 'fire' || p.proj === 'magma') sound.fire();
-  else if (p.hit === 'slash') sound.slash();
-  else if (p.hit === 'heal') sound.heal();
+  else if (p.hit === 'slash' || p.hit === 'cyclone') sound.slash();
+  else if (p.hit === 'heal' || p.hit === 'splash') sound.heal();
   else sound.hit();
 
   if (p.quake) {

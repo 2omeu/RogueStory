@@ -1,5 +1,5 @@
 {
-  "name": "Ashen Ascent",
+  "name": "Rogue Story",
   "description": "A cultivation-inspired tactical roguelike deckbuilder with overworld exploration, branching caverns, Essence alchemy, and reactive 6x6 grid combat.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

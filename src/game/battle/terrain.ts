@@ -23,6 +23,19 @@ export function igniteTiles(G: BattleState, ts: Point[]) {
   });
 }
 
+export function extinguishTiles(G: BattleState, ts: Point[]): number {
+  let count = 0;
+  ts.forEach((t) => {
+    const key = `${t.x},${t.y}`;
+    if (G.fire[key]) {
+      delete G.fire[key];
+      spawnVfx('smoke', t.x, t.y, '#7dd3fc');
+      count += 1;
+    }
+  });
+  return count;
+}
+
 export function smokeTiles(G: BattleState, ts: Point[]) {
   ts.forEach((t) => {
     if (inb(t.x, t.y) && !obsAt(G, t.x, t.y)) {
@@ -92,6 +105,7 @@ export function findMovePath(
     for (const nb of useKing ? kingNeighbors(cur) : orthoNeighbors(cur)) {
       const key = `${nb.x},${nb.y}`;
       if (seen.has(key) || blocked(nb.x, nb.y)) continue;
+      if (nb.x !== cur.x && nb.y !== cur.y && blocked(nb.x, cur.y) && blocked(cur.x, nb.y)) continue;
       seen.add(key);
       const np = [...cur.path, nb];
       if (nb.x === to.x && nb.y === to.y) return np;
@@ -189,7 +203,14 @@ export function barrierRock(G: BattleState) {
   }
 }
 
-export function pushEntity(G: BattleState, e: { t: string; x: number; y: number; hp: number; armor?: number }, dx: number, dy: number, n: number) {
+export function pushEntity(
+  G: BattleState,
+  e: { t: string; x: number; y: number; hp: number; armor?: number; u?: number },
+  dx: number,
+  dy: number,
+  n: number,
+  guardMap?: Record<number, number>,
+) {
   for (let i = 0; i < n; i++) {
     const x = e.x + dx;
     const y = e.y + dy;
@@ -199,8 +220,11 @@ export function pushEntity(G: BattleState, e: { t: string; x: number; y: number;
       G.obs.find((o) => (o as unknown) !== e && o.hp > 0 && o.x === x && o.y === y);
     if (blocker) {
       hurtEntity(G, e, 2, 'Slam');
-      hurtEntity(G, blocker, 2, 'Slam');
-      G.log.push(`${entityName(e)} slams into ${entityName(blocker)} (-2 to both).`);
+      const blockerGuard = 'u' in blocker && blocker.u ? (guardMap?.[blocker.u] ?? 0) : 0;
+      const slamOnBlocker = Math.max(0, 2 - blockerGuard);
+      hurtEntity(G, blocker, slamOnBlocker, 'Slam');
+      spawnVfx('impact', blocker.x, blocker.y, '#e7b84b');
+      G.log.push(`${entityName(e)} slams into ${entityName(blocker)} (-2 / -${slamOnBlocker}).`);
       break;
     }
     e.x = x;
@@ -288,7 +312,7 @@ export function atkTiles(G: BattleState, d: AtkCardDef, x: number, y: number): {
   if (!d.line) return { tiles: areaTiles({ x, y }, d.a), path: [] };
   const path = lineTiles(G.p, { x, y });
   if (!path.length) return { tiles: [], path: [] };
-  let e = path.findIndex((t) => blockerAt(G, t.x, t.y));
+  let e = d.pull ? path.length - 1 : path.findIndex((t) => blockerAt(G, t.x, t.y));
   if (e < 0) e = path.length - 1;
   const tip = path[e];
   if (d.shape === 'T' && e === 2) {
@@ -306,6 +330,10 @@ export function atkTiles(G: BattleState, d: AtkCardDef, x: number, y: number): {
 
 export function bfsDistMap(G: BattleState, target: Point, ignoreId: number): Record<string, number> {
   const dist: Record<string, number> = {};
+  const blocked = (x: number, y: number) =>
+    !inb(x, y) ||
+    obsAt(G, x, y) ||
+    G.foes.some((o) => o.hp > 0 && o.u !== ignoreId && o.x === x && o.y === y);
   const queue: Array<{ x: number; y: number; d: number }> = [{ x: target.x, y: target.y, d: 0 }];
   dist[`${target.x},${target.y}`] = 0;
   while (queue.length) {
@@ -313,8 +341,8 @@ export function bfsDistMap(G: BattleState, target: Point, ignoreId: number): Rec
     for (const nb of kingNeighbors(cur)) {
       const key = `${nb.x},${nb.y}`;
       if (dist[key] !== undefined) continue;
-      if (obsAt(G, nb.x, nb.y)) continue;
-      if (G.foes.some((o) => o.hp > 0 && o.u !== ignoreId && o.x === nb.x && o.y === nb.y)) continue;
+      if (blocked(nb.x, nb.y)) continue;
+      if (nb.x !== cur.x && nb.y !== cur.y && blocked(nb.x, cur.y) && blocked(cur.x, nb.y)) continue;
       dist[key] = cur.d + 1;
       queue.push({ x: nb.x, y: nb.y, d: cur.d + 1 });
     }

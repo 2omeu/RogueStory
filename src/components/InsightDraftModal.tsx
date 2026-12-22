@@ -1,10 +1,13 @@
 import {
   ArrowRightFromLine,
   ArrowUpRight,
+  CloudFog,
   Crosshair,
   Droplet,
+  Droplets,
   Flame,
   Grid2x2,
+  Heart,
   Mountain,
   RotateCcw,
   Shield,
@@ -14,9 +17,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { sound } from '../game/audio';
-import { ATKS, cardLabel, MOVES, RECIPE_META } from '../game/data/cards';
+import { ATKS, cardLabel, ELEMENT_META, MOVES, RECIPE_META } from '../game/data/cards';
 import type { CardDraftOption } from '../game/data/progression';
-import type { AtkCardDef, CardPoolSource, MoveCardDef, RecipeKey } from '../game/types';
+import type { AtkCardDef, CardPoolSource, EssenceElement, MoveCardDef, RecipeKey } from '../game/types';
 
 export interface CardChoicePayload {
   mode: 'awakening' | 'fuel' | 'skip_retry';
@@ -26,6 +29,8 @@ export interface CardChoicePayload {
 interface CardChoiceModalProps {
   draft: CardChoicePayload;
   morphology: RecipeKey | null;
+  hearth?: EssenceElement | null;
+  season?: EssenceElement | null;
   onPickCard: (choice: CardDraftOption) => void;
   onSkip: () => void;
 }
@@ -47,6 +52,24 @@ function sourceStyle(source: CardPoolSource, morphLabel: string) {
       bg: 'bg-[#241f18] hover:bg-[#30291e]',
       text: 'text-amber-300',
       Icon: Mountain,
+    };
+  }
+  if (source === 'water') {
+    return {
+      label: 'Water Pool',
+      border: 'border-sky-500/45 hover:border-sky-300',
+      bg: 'bg-[#122430] hover:bg-[#183142]',
+      text: 'text-sky-300',
+      Icon: Droplets,
+    };
+  }
+  if (source === 'wind') {
+    return {
+      label: 'Wind Pool',
+      border: 'border-teal-500/45 hover:border-teal-300',
+      bg: 'bg-[#122725] hover:bg-[#183431]',
+      text: 'text-teal-300',
+      Icon: Wind,
     };
   }
   return {
@@ -81,6 +104,21 @@ function renderStats(cardType: 'mv' | 'at', def: MoveCardDef | AtkCardDef) {
             {mv.block}
           </span>
         ) : null}
+        {mv.heal ? (
+          <span className="flex items-center gap-1 text-[11px] text-emerald-300" title="Restores HP">
+            <Heart className="h-3.5 w-3.5" /> +{mv.heal}
+          </span>
+        ) : null}
+        {mv.cleanse && (
+          <span className="flex items-center gap-1 text-[11px] text-sky-200" title="Cleanses negative statuses">
+            <Sparkles className="h-3.5 w-3.5" /> Cleanse
+          </span>
+        )}
+        {mv.gainEn ? (
+          <span className="flex items-center gap-1 text-[11px] text-amber-200" title="Restores Energy">
+            <Zap className="h-3.5 w-3.5" /> +{mv.gainEn}
+          </span>
+        ) : null}
         {mv.jump && (
           <span className="flex items-center gap-1 text-[11px] text-sky-200" title="Airborne jump">
             <ArrowUpRight className="h-3.5 w-3.5" /> Air
@@ -89,6 +127,11 @@ function renderStats(cardType: 'mv' | 'at', def: MoveCardDef | AtkCardDef) {
         {mv.trail && (
           <span className="flex items-center gap-1 text-[11px] text-orange-300" title="Leaves fire trail">
             <Flame className="h-3.5 w-3.5" /> Trail
+          </span>
+        )}
+        {(mv.smokeSelf || mv.smokeOrigin) && (
+          <span className="flex items-center gap-1 text-[11px] text-slate-300" title="Leaves Mist veil">
+            <CloudFog className="h-3.5 w-3.5" /> Mist
           </span>
         )}
         {mv.rock && (
@@ -138,9 +181,24 @@ function renderStats(cardType: 'mv' | 'at', def: MoveCardDef | AtkCardDef) {
           {shapeLabel}
         </span>
       )}
+      {atk.heal ? (
+        <span className="flex items-center gap-1 text-[11px] text-emerald-300" title="Restores HP">
+          <Heart className="h-3.5 w-3.5" /> +{atk.heal}
+        </span>
+      ) : null}
       {atk.fire && (
         <span className="flex items-center gap-1 text-[11px] text-orange-300" title="Ignites tiles">
           <Flame className="h-3.5 w-3.5" /> Fire
+        </span>
+      )}
+      {atk.extinguish && (
+        <span className="flex items-center gap-1 text-[11px] text-sky-300" title="Extinguishes fire">
+          <Droplets className="h-3.5 w-3.5" /> Quench
+        </span>
+      )}
+      {atk.smoke && (
+        <span className="flex items-center gap-1 text-[11px] text-slate-300" title="Creates Mist veil">
+          <CloudFog className="h-3.5 w-3.5" /> Mist
         </span>
       )}
       {atk.push && (
@@ -160,24 +218,54 @@ function renderStats(cardType: 'mv' | 'at', def: MoveCardDef | AtkCardDef) {
       )}
       {atk.st?.bleeding && (
         <span className="flex items-center gap-1 text-[11px] text-rose-300" title="Applies Bleed">
-          <Droplet className="h-3.5 w-3.5" /> {atk.st.bleeding}
+          <Droplet className="h-3.5 w-3.5" /> Bleed {atk.st.bleeding}
+        </span>
+      )}
+      {atk.st?.poisoned && (
+        <span className="flex items-center gap-1 text-[11px] text-emerald-300" title="Applies Poison">
+          <Droplets className="h-3.5 w-3.5" /> Poison {atk.st.poisoned}
+        </span>
+      )}
+      {atk.st?.slow && (
+        <span className="flex items-center gap-1 text-[11px] text-sky-300" title="Applies Slow">
+          Slow {atk.st.slow}
+        </span>
+      )}
+      {atk.st?.weak && (
+        <span className="flex items-center gap-1 text-[11px] text-pink-300" title="Applies Weak">
+          Weak {atk.st.weak}
         </span>
       )}
     </div>
   );
 }
 
-export function InsightDraftModal({ draft, morphology, onPickCard, onSkip }: CardChoiceModalProps) {
-  const morphLabel = morphology ? RECIPE_META[morphology].morphology : 'Build';
+export function InsightDraftModal({
+  draft,
+  morphology,
+  hearth,
+  season,
+  onPickCard,
+  onSkip,
+}: CardChoiceModalProps) {
+  const morphMeta = morphology ? RECIPE_META[morphology] : null;
+  const dualLabel = hearth && season ? `${ELEMENT_META[hearth].label}/${ELEMENT_META[season].label}` : 'Build';
+  const morphLabel = morphMeta ? morphMeta.morphology : dualLabel;
+
   const heading =
     draft.mode === 'awakening'
-      ? 'Choose Your First Signature'
+      ? morphMeta
+        ? 'Choose Your First Signature'
+        : 'Choose Your First Technique'
       : draft.mode === 'skip_retry'
         ? 'New Techniques Surface'
         : 'Choose a New Technique';
+
   const subtitle =
     draft.mode === 'awakening'
-      ? `Your ${morphLabel} Core has awakened. Pick one Signature card to anchor your deck (replaces a starter card when available).`
+      ? morphMeta
+        ? `Your ${morphLabel} Core has awakened. Pick one Signature card to anchor your deck (replaces a starter card when available).`
+        : `Your ${dualLabel} Core is harmonized. Pick a technique from either Essence pool to anchor your deck.`
       : `Choose one card from your ${morphLabel} Signature or Essence pools. Color marks each card's origin; copies are valid.`;
 
   return (
@@ -247,12 +335,24 @@ export function InsightDraftModal({ draft, morphology, onPickCard, onSkip }: Car
         {/* Icon legend matching battle cards */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-stone-800 pt-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-stone-400">
-            <span className="flex items-center gap-1"><Zap className="h-3 w-3 text-amber-300" /> Energy</span>
-            <span className="flex items-center gap-1"><Swords className="h-3 w-3 text-rose-400" /> Damage</span>
-            <span className="flex items-center gap-1"><Crosshair className="h-3 w-3 text-amber-300" /> Range</span>
-            <span className="flex items-center gap-1"><Wind className="h-3 w-3 text-cyan-300" /> Speed</span>
-            <span className="flex items-center gap-1"><Shield className="h-3 w-3 text-emerald-300" /> Defense</span>
-            <span className="flex items-center gap-1"><Grid2x2 className="h-3 w-3 text-amber-400" /> Area</span>
+            <span className="flex items-center gap-1">
+              <Zap className="h-3 w-3 text-amber-300" /> Energy
+            </span>
+            <span className="flex items-center gap-1">
+              <Swords className="h-3 w-3 text-rose-400" /> Damage
+            </span>
+            <span className="flex items-center gap-1">
+              <Crosshair className="h-3 w-3 text-amber-300" /> Range
+            </span>
+            <span className="flex items-center gap-1">
+              <Wind className="h-3 w-3 text-cyan-300" /> Speed
+            </span>
+            <span className="flex items-center gap-1">
+              <Shield className="h-3 w-3 text-emerald-300" /> Defense
+            </span>
+            <span className="flex items-center gap-1">
+              <Grid2x2 className="h-3 w-3 text-amber-400" /> Area
+            </span>
           </div>
 
           <button

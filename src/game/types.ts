@@ -1,4 +1,4 @@
-export type Scene = 'title' | 'world' | 'cave' | 'battle' | 'reincarnated';
+export type Scene = 'title' | 'world' | 'cave' | 'battle' | 'reincarnated' | 'liberated';
 
 export type DeckType = 'mv' | 'at';
 
@@ -27,6 +27,11 @@ export interface MoveCardDef {
   rock?: number;
   rockHp?: number;
   counter?: boolean;
+  heal?: number;
+  cleanse?: boolean;
+  gainEn?: number;
+  smokeSelf?: boolean;
+  smokeOrigin?: boolean;
 }
 
 export interface AtkCardDef {
@@ -45,6 +50,9 @@ export interface AtkCardDef {
   pull?: number;
   brk?: boolean;
   fire?: number;
+  smoke?: number;
+  extinguish?: boolean;
+  heal?: number;
   st?: StatusMap;
 }
 
@@ -66,7 +74,19 @@ export interface DeckPile {
   hand: HandCard[];
 }
 
-export type RecipeKey = 'ff' | 'ee' | 'fe' | 'ef';
+export type EssenceElement = 'fire' | 'earth' | 'water' | 'wind';
+
+export type RecipeKey =
+  | 'ff'
+  | 'ee'
+  | 'ww'
+  | 'aa'
+  | 'fe'
+  | 'ef'
+  | 'fw'
+  | 'fa'
+  | 'ew'
+  | 'wa';
 
 export interface RecipeCardInfo {
   id: string;
@@ -79,8 +99,8 @@ export interface RecipeCardInfo {
 export interface RecipeMeta {
   key: RecipeKey;
   label: string;
-  hearth: 'fire' | 'earth';
-  season: 'fire' | 'earth';
+  hearth: EssenceElement;
+  season: EssenceElement;
   morphology: string;
   summary: string;
 }
@@ -100,10 +120,13 @@ export interface EnemyCardDef {
   line?: boolean;
   fire?: number;
   smoke?: number;
+  push?: number;
+  pull?: number;
   heal?: number;
   buffArmor?: number;
   summon?: string;
   st?: StatusMap;
+  element?: EssenceElement;
   uid?: number;
 }
 
@@ -118,6 +141,8 @@ export interface EnemyDef {
   want: number;
   desc: string;
   isMinion?: boolean;
+  isBoss?: boolean;
+  maxEn?: number;
   minDepth?: number;
   cards: EnemyCardDef[];
 }
@@ -143,6 +168,10 @@ export interface BattleFoe {
   hp: number;
   maxHp: number;
   armor: number;
+  tempArmor?: number;
+  tempArmorTurns?: number;
+  element?: EssenceElement;
+  weakPower?: number;
   u: number;
   draw: EnemyCardDef[];
   disc: EnemyCardDef[];
@@ -159,6 +188,7 @@ export interface BattlePlayer {
   y: number;
   hp: number;
   st: StatusMap;
+  weakPower?: number;
 }
 
 export interface Selection {
@@ -197,6 +227,11 @@ export interface StagedReactionAction {
   airborne?: boolean;
   trail?: boolean;
   rock?: boolean;
+  heal?: number;
+  cleanse?: boolean;
+  gainEn?: number;
+  smokeSelf?: boolean;
+  smokeOrigin?: boolean;
 }
 
 export interface IncomingAttack {
@@ -208,12 +243,16 @@ export interface IncomingAttack {
   v: number;
   card?: number;
   st?: StatusMap;
+  weakPower?: number;
   line: boolean;
   lob: boolean;
   r: number;
   a?: number;
   fire: boolean;
   smoke: boolean;
+  push?: number;
+  pull?: number;
+  element?: EssenceElement;
   _blockedObs?: number;
 }
 
@@ -228,11 +267,16 @@ export interface PendingPlayerAttack {
   aimEnd: Point;
   center: Point;
   st?: StatusMap;
+  weakPower?: number;
   push?: number;
   pull?: number;
   brk?: boolean;
+  smoke?: number;
+  extinguish?: boolean;
+  heal?: number;
   obs: number[];
   victims: number[];
+  collisionVictims?: number[];
 }
 
 export interface FloatingText {
@@ -283,6 +327,8 @@ export interface BattleState {
   log: string[];
   foesDefeated: number;
   initialFoeKeys: string[];
+  zoneGradeIndex: number;
+  zoneElements: EssenceElement[];
   mods?: BattleModifiers;
   items: ForgeItemInstance[];
   cardsPlayed: number;
@@ -293,13 +339,25 @@ export interface BattleStartOptions {
   enemyCount?: number;
   enemyTypes?: string[];
   enemyHpBonus?: number;
+  enemyArmorBonus?: number;
+  zoneGradeIndex?: number;
+  zoneElements?: EssenceElement[];
+  isBossEncounter?: boolean;
   depth?: number;
   startHp?: number;
   biome?: string;
   modifiers?: BattleModifiers;
 }
 
-export type CaveNodeType = 'entry' | 'battle' | 'essenceFire' | 'essenceEarth' | 'exit';
+export type CaveNodeType =
+  | 'entry'
+  | 'battle'
+  | 'essenceFire'
+  | 'essenceEarth'
+  | 'essenceWater'
+  | 'essenceWind'
+  | 'boss'
+  | 'exit';
 
 export interface CaveNode {
   id: number;
@@ -313,13 +371,71 @@ export interface CaveNode {
 }
 
 export interface CaveState {
+  siteId: string;
+  siteName: string;
+  quadrant: QuadrantId;
+  gradeIndex: number;
+  isMountain?: boolean;
+  elements: EssenceElement[];
   nodes: CaveNode[];
   currentNode: number;
   visited: number[];
   revealed: number[];
   completedBattles: number[];
   depletedEssenceNodes: number[];
+  keyGranted: boolean;
   lastNote: string;
+}
+
+export type QuadrantId = 'nw' | 'ne' | 'sw' | 'se' | 'mountain';
+
+export interface ContinentSiteSpec {
+  id: string;
+  name: string;
+  quadrant: QuadrantId;
+  x: number;
+  y: number;
+  r: number;
+  fixedActive?: boolean;
+  isMountain?: boolean;
+  elements: EssenceElement[];
+  flavor: string;
+  dormantNote: string;
+}
+
+export interface BirthTreeSpec {
+  id: string;
+  name: string;
+  quadrant: QuadrantId;
+  x: number;
+  y: number;
+  flavor: string;
+}
+
+export interface CrossingSpec {
+  id: string;
+  name: string;
+  kind: 'gate' | 'ferry' | 'mountain_gate';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  from: QuadrantId;
+  to: QuadrantId;
+  passSideA: Point;
+  passSideB: Point;
+  requiredKeys?: EssenceElement[];
+  lockedPrompt: string;
+}
+
+export interface WorldRunState {
+  birthTreeId: string;
+  activeSiteIds: string[];
+  sites: Record<string, CaveState>;
+  currentSiteId: string;
+  unlockedCrossings: string[];
+  passageKeys: number;
+  collectedKeys: EssenceElement[];
 }
 
 export interface RunStats {
@@ -331,10 +447,11 @@ export interface RunStats {
   resonancesFormed: string[];
 }
 
-export interface CoreResonance {
-  hearth: 'fire' | 'earth';
-  season: 'fire' | 'earth';
-  morphology: string;
+export interface SealProject {
+  sealId: SealId;
+  progress: number;
+  required: number;
+  minGradeIndex: number;
 }
 
 export interface ArchiveState {
@@ -343,9 +460,15 @@ export interface ArchiveState {
   bestDepth: number;
   totalCrafts: number;
   discoveredMorphologies: string[];
-  seals: SealId[];
+  discoveredEnemies: string[];
+  discoveredEssences: EssenceElement[];
+  discoveredLocations: string[];
+  discoveredCards: string[];
+  peakLiberations: number;
   karmaFire: number;
   karmaEarth: number;
+  karmaWater: number;
+  karmaWind: number;
   muted: boolean;
 }
 
@@ -355,11 +478,14 @@ export interface BattleDebugConfig {
   deck: DeckCounts;
 }
 
-export type EssenceElement = 'fire' | 'earth';
-
 export type CardPoolSource = 'signature' | EssenceElement;
 
-export type ForgeItemId = 'ember_flask' | 'basalt_tonic' | 'cinder_draught';
+export type ForgeItemId =
+  | 'ember_flask'
+  | 'basalt_tonic'
+  | 'cinder_draught'
+  | 'tide_phial'
+  | 'gale_feather';
 
 export interface ForgeItemDef {
   id: ForgeItemId;
@@ -372,6 +498,12 @@ export interface ForgeItemInstance {
   id: ForgeItemId;
 }
 
+export interface ForgeProject {
+  itemId: ForgeItemId;
+  progress: number;
+  required: number;
+}
+
 export type SealId = 'seal_spark' | 'seal_granite' | 'seal_sight' | 'seal_quicksilver';
 
 export interface SealDef {
@@ -379,6 +511,8 @@ export interface SealDef {
   name: string;
   summary: string;
   short: string;
+  required: number;
+  minGradeIndex: number;
 }
 
 export interface GradeSpec {
@@ -392,6 +526,12 @@ export interface GradeSpec {
   regenBonus: number;
 }
 
+export interface HeldEssenceItem {
+  uid: number;
+  element: EssenceElement;
+  gradeIndex: number;
+}
+
 export interface CoreState {
   hearth: EssenceElement | null;
   season: EssenceElement | null;
@@ -400,7 +540,10 @@ export interface CoreState {
   fuel: number;
   fuelCardProgress: number;
   fedEssences: EssenceElement[];
-  heldEssences: Record<EssenceElement, number>;
+  heldEssences: HeldEssenceItem[];
+  forgeProject: ForgeProject | null;
+  seals: SealId[];
+  sealProject: SealProject | null;
   cardsDrafted: number;
   skipPending: boolean;
   skipPlays: number;
@@ -409,6 +552,7 @@ export interface CoreState {
 
 export interface BattleModifiers {
   coreLabel: string;
+  gradeIndex: number;
   maxHp: number;
   maxEnergyBonus: number;
   startEnergyBonus: number;
@@ -417,4 +561,3 @@ export interface BattleModifiers {
   extraAtkDraw: number;
   items: ForgeItemInstance[];
 }
-
