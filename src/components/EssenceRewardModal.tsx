@@ -10,6 +10,8 @@ import {
   forgeItemForEssence,
   GRADE_SPECS,
   gradeLabel,
+  isCoreAtGradePeak,
+  requiredEssenceGradeToFuel,
   SOUL_SEALS,
 } from '../game/data/progression';
 import type {
@@ -116,7 +118,9 @@ export function EssenceRewardModal({
   // Grade & Core progression math
   const grade = GRADE_SPECS[Math.min(GRADE_SPECS.length - 1, Math.max(0, core.gradeIndex))];
   const nextGrade = GRADE_SPECS[core.gradeIndex + 1];
-  const canFuelGrade = canFuelCoreWithGrade(core.gradeIndex, reward.gradeIndex);
+  const reqFuelGrade = requiredEssenceGradeToFuel(core.gradeIndex, core.fuel);
+  const atGradePeak = isCoreAtGradePeak(core.gradeIndex, core.fuel);
+  const canFuelGrade = canFuelCoreWithGrade(core.gradeIndex, reward.gradeIndex, core.fuel);
   const willBreakThrough = !!nextGrade && canFuelGrade && core.fuel + 1 >= grade.fuelNeeded;
   const willGrantCard = canFuelGrade && core.fuelCardProgress + 1 >= ESSENCES_PER_CARD;
 
@@ -438,7 +442,7 @@ export function EssenceRewardModal({
                     {!nextGrade
                       ? 'Peak Grade'
                       : !canFuelGrade
-                        ? `Needs ${grade.label}+ Essence`
+                        ? `Needs ${gradeLabel(reqFuelGrade)}+ Essence`
                         : `${core.fuel} → ${core.fuel + 1}/${grade.fuelNeeded} Fuel`}
                   </span>
                 </div>
@@ -447,7 +451,11 @@ export function EssenceRewardModal({
                     'Your Core already stands at Jade (First Grade) Peak.'
                   ) : !canFuelGrade ? (
                     <span className="text-rose-200/90">
-                      This {essenceGradeLabel} Essence cannot fuel a {grade.label} Core. Gather Essences in {grade.label}+ zones—or invest this Essence into the Forge.
+                      {atGradePeak
+                        ? reqFuelGrade === 4
+                          ? `You are at ${grade.label} Peak. Crossing into Jade requires a Jade Essence — found only inside The Mountain.`
+                          : `You are at ${grade.label} Peak. Crossing into ${nextGrade.label} requires a ${gradeLabel(reqFuelGrade)}+ Grade Essence.`
+                        : `This ${essenceGradeLabel} Essence cannot fuel a ${grade.label} Core. Gather Essences in ${grade.label}+ zones—or invest this Essence into the Forge.`}
                     </span>
                   ) : (
                     <>

@@ -40,8 +40,8 @@ import {
   validAt,
   validMv,
 } from '../game/battle/engine';
-import { effectiveRange, entityName, foeAvatar, obsAt, smokeAt, statusEntries } from '../game/battle/core';
-import { atkTiles, firstObsBetween } from '../game/battle/terrain';
+import { effectiveRange, entityName, foeAvatar, isTotallyBlinded, obsAt, smokeAt, statusEntries } from '../game/battle/core';
+import { atkTiles, firstObsBetween, hasSmokeBetween } from '../game/battle/terrain';
 import { ATKS, cardElementAffinity, GRID_SIZE, MOVES, OBS, PLAYER_MAX_HP, STATUS_META } from '../game/data/cards';
 import { BASALT_SVG, PLAYER_SVG, STALAGMITE_SVG } from '../game/data/enemies';
 import { FORGE_ITEMS, scaleWeakByGrade } from '../game/data/progression';
@@ -208,19 +208,27 @@ export function BattleView({
       if (a.line) {
         const first = a.path.find(
           (t) =>
+            smokeAt(G, t.x, t.y) ||
             G.foes.some((f) => f.hp > 0 && f.u !== a.foe && f.x === t.x && f.y === t.y) ||
             (pos.x === t.x && pos.y === t.y) ||
             G.obs.some((o) => o.hp > 0 && o.x === t.x && o.y === t.y),
         );
-        if (!first || first.x !== pos.x || first.y !== pos.y) {
+        if (first && smokeAt(G, first.x, first.y) && (first.x !== pos.x || first.y !== pos.y)) {
+          status = 'Blocked (Mist)';
+          safe = true;
+        } else if (!first || first.x !== pos.x || first.y !== pos.y) {
           status = first ? 'Blocked' : 'Escapes ✓';
           safe = true;
         } else {
           status = slowDodge ? 'Too slow ✗' : 'Hit path';
         }
       } else {
-        const blk = !a.lob && a.r > 1 && src ? firstObsBetween(G, src, pos) : null;
-        if (blk) {
+        const smokeBlk = a.r > 1 && src && hasSmokeBetween(G, src, pos);
+        const blk = !smokeBlk && !a.lob && a.r > 1 && src ? firstObsBetween(G, src, pos) : null;
+        if (smokeBlk) {
+          status = 'Blocked (Mist)';
+          safe = true;
+        } else if (blk) {
           status = `Blocked (${OBS[blk.t].n})`;
           safe = true;
         } else if (!a.tiles.some((t) => t.x === pos.x && t.y === pos.y)) {
@@ -271,6 +279,8 @@ export function BattleView({
 
   const hpPct = Math.max(0, Math.min(100, (G.p.hp / maxHp) * 100));
   const playerStatuses = statusEntries(G.p.st);
+  const playerTotallyBlinded = isTotallyBlinded(G, G.p);
+  const playerCloseRangeOnly = !playerTotallyBlinded && (G.p.st.blinded ?? 0) === 1;
   const mvCards: HandCard[] = [...G.mv.hand];
 
   const handleTileClick = (x: number, y: number) => {
@@ -618,7 +628,7 @@ export function BattleView({
     const canEnCard = canEnergize('at', base, G.phase) && base.c + ENERGIZE_COST <= G.en;
     const showEnergized = !G.recycleArmed && (isSel ? !!G.sel?.en : G.energizeArmed && canEnCard && G.phase === 'player');
     const eff = showEnergized ? applyEnergizeAtk(base, G.phase) : base;
-    const disabled = G.busy || !!G.over || (!isRecyclable && (G.phase !== 'player' || eff.c > G.en));
+    const disabled = G.busy || !!G.over || (!isRecyclable && (G.phase !== 'player' || playerTotallyBlinded || eff.c > G.en));
     const effR = effectiveRange(G.p, eff.r);
 
     const boostedCost = showEnergized && eff.c > base.c;
@@ -912,7 +922,13 @@ export function BattleView({
                             {playerStatuses.map((entry) => (
                               <span
                                 key={entry.key}
-                                title={`${entry.label} (${entry.count}t)`}
+                                title={
+                                  entry.key === 'blinded'
+                                    ? entry.count >= 2 || smokeAt(G, G.p.x, G.p.y)
+                                      ? 'Blinded — Cannot Attack'
+                                      : 'Blinded — Close Range (R1) Only'
+                                    : `${entry.label} (${entry.count}t)`
+                                }
                                 className="inline-flex items-center gap-[1px] rounded bg-black/85 px-[3px] py-[1px] font-mono-num text-[8px] leading-none font-bold"
                                 style={{ color: entry.color }}
                               >
@@ -956,11 +972,17 @@ export function BattleView({
                               {foeStatuses.map((entry) => (
                                 <span
                                   key={entry.key}
-                                  title={`${entry.label} (${entry.count}t)`}
+                                  title={
+                                    entry.key === 'blinded'
+                                      ? entry.count >= 2 || smokeAt(G, foe.x, foe.y)
+                                        ? 'Blinded — Cannot Attack'
+                                        : 'Blinded — Close Range (R1) Only'
+                                      : `${entry.label} (${entry.count}t)`
+                                  }
                                   className="inline-flex items-center gap-[1px] rounded bg-black/85 px-[3px] py-[1px] font-mono-num text-[8px] leading-none font-bold"
                                   style={{ color: entry.color }}
                                 >
-                                  <StatusIcon status={entry.key} className="h-2 w-2 shrink-0" />
+                                  <StatusIcon status={entry.key} className="h-2.5 w-2.5 shrink-0" />
                                   <span>{entry.count}</span>
                                 </span>
                               ))}
@@ -1406,9 +1428,19 @@ export function BattleView({
 
             {/* Attack hand */}
             <div className="rounded-xl border border-orange-400/15 bg-[#171310] p-2.5 mobile-port:p-2 lg:p-3">
-              <div className="mb-2 flex items-center justify-between text-xs mobile-port:mb-1 mobile-port:text-[11px]">
-                <span className="flex items-center gap-1 font-medium text-orange-300">
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs mobile-port:mb-1 mobile-port:text-[11px]">
+                <span className="flex items-center gap-1.5 font-medium text-orange-300">
                   <Swords className="h-3.5 w-3.5" /> Attacks
+                  {playerTotallyBlinded && (
+                    <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200">
+                      Blinded · No Atk
+                    </span>
+                  )}
+                  {playerCloseRangeOnly && (
+                    <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      Blinded · R1 Only
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono-num text-[11px] text-stone-500 mobile-port:text-[10px]">
                   {G.at.draw.length}/{G.at.disc.length}

@@ -748,18 +748,9 @@ export function WorldCanvas({
             kind: 'locked',
           });
         }
-      } else {
-        sound.click();
-        const distA = Math.hypot(s.player.x - cr.passSideA.x, s.player.y - cr.passSideA.y);
-        const distB = Math.hypot(s.player.x - cr.passSideB.x, s.player.y - cr.passSideB.y);
-        const dest = distA < distB ? cr.passSideB : cr.passSideA;
-        s.player.x = dest.x;
-        s.player.y = dest.y;
-        s.moveTarget = null;
-        revealFog(dest.x, dest.y, FOG_RADIUS);
       }
     }
-  }, [revealFog]);
+  }, []);
 
   useEffect(() => {
     if (resetKey <= 0 || !exitReturnCoords) return;
@@ -957,6 +948,7 @@ export function WorldCanvas({
 
       let nearSiteId: string | null = null;
       for (const site of CONTINENT_SITES) {
+        if (!wr.activeSiteIds.includes(site.id)) continue;
         if (Math.hypot(s.player.x - site.x, s.player.y - site.y) < site.r + 22) {
           nearSiteId = site.id;
           break;
@@ -987,29 +979,20 @@ export function WorldCanvas({
 
       if (nearSiteId) {
         const site = CONTINENT_SITES.find((x) => x.id === nearSiteId)!;
-        const isActive = wr.activeSiteIds.includes(site.id);
         locText = site.name;
-        if (isActive) {
-          const siteState = wr.sites[site.id];
-          const gLabel = gradeLabel(siteState.gradeIndex);
-          const elText = site.isMountain
-            ? 'All 4 Elements · Peak Guardian'
-            : siteState.elements.map((e) => ELEMENT_META[e].label).join(' & ');
-          const goldBossBadge = !site.isMountain && siteState.gradeIndex === 3 ? ' · Boss & Mtn Key' : '';
-          const clearedBadge = siteState.keyGranted ? ' · Cleared' : '';
-          nextPrompt = {
-            text: `${site.name} [${gLabel} Grade${goldBossBadge}] (${elText}${clearedBadge})`,
-            interactable: true,
-            kind: site.isMountain ? 'mountain' : 'site',
-            actionLabel: site.isMountain ? 'Begin Mountain Ascent' : `Enter ${site.name}`,
-          };
-        } else {
-          nextPrompt = {
-            text: `${site.name} (Dormant) · ${site.dormantNote}`,
-            interactable: false,
-            kind: 'dormant',
-          };
-        }
+        const siteState = wr.sites[site.id];
+        const gLabel = gradeLabel(siteState.gradeIndex);
+        const elText = site.isMountain
+          ? 'All 4 Elements · Peak Guardian'
+          : siteState.elements.map((e) => ELEMENT_META[e].label).join(' & ');
+        const goldBossBadge = !site.isMountain && siteState.gradeIndex === 3 ? ' · Boss & Mtn Key' : '';
+        const clearedBadge = siteState.keyGranted ? ' · Cleared' : '';
+        nextPrompt = {
+          text: `${site.name} [${gLabel} Grade${goldBossBadge}] (${elText}${clearedBadge})`,
+          interactable: true,
+          kind: site.isMountain ? 'mountain' : 'site',
+          actionLabel: site.isMountain ? 'Begin Mountain Ascent' : `Enter ${site.name}`,
+        };
       } else if (nearCrossingId) {
         const cr = CROSSINGS.find((c) => c.id === nearCrossingId)!;
         locText = cr.name;
@@ -1018,10 +1001,9 @@ export function WorldCanvas({
           (cr.kind === 'mountain_gate' && canUnlockCrossing(cr, wr.passageKeys, wr.collectedKeys));
         if (unlocked) {
           nextPrompt = {
-            text: `${cr.name} · Unsealed`,
-            interactable: true,
+            text: `${cr.name} · Open`,
+            interactable: false,
             kind: 'open_crossing',
-            actionLabel: cr.kind === 'ferry' ? 'Sail Crossing' : 'Cross Pass',
           };
         } else if (canUnlockCrossing(cr, wr.passageKeys, wr.collectedKeys)) {
           nextPrompt = {
@@ -1172,48 +1154,36 @@ export function WorldCanvas({
         }
       }
 
-      // Landmarks (Active Expeditions vs Dormant Ruins vs Central Peak)
+      // Landmarks (Active Expeditions & Central Peak only)
       for (const site of CONTINENT_SITES) {
-        const isActive = wr.activeSiteIds.includes(site.id);
+        if (!wr.activeSiteIds.includes(site.id)) continue;
         const siteState = wr.sites[site.id];
-        if (isActive) {
-          const primaryEl: EssenceElement = siteState?.elements[0] ?? site.elements[0];
-          const ringColor = site.isMountain
-            ? '#34d399'
-            : primaryEl === 'fire'
-              ? '#ff8a3d'
-              : primaryEl === 'water'
-                ? '#38bdf8'
-                : primaryEl === 'wind'
-                  ? '#5eead4'
-                  : '#f2b857';
+        const primaryEl: EssenceElement = siteState?.elements[0] ?? site.elements[0];
+        const ringColor = site.isMountain
+          ? '#34d399'
+          : primaryEl === 'fire'
+            ? '#ff8a3d'
+            : primaryEl === 'water'
+              ? '#38bdf8'
+              : primaryEl === 'wind'
+                ? '#5eead4'
+                : '#f2b857';
 
-          ctx.fillStyle = '#1b1613';
-          ctx.beginPath();
-          ctx.ellipse(site.x, site.y, site.isMountain ? 56 : 46, site.isMountain ? 38 : 30, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = ringColor;
-          ctx.lineWidth = 5;
-          ctx.stroke();
+        ctx.fillStyle = '#1b1613';
+        ctx.beginPath();
+        ctx.ellipse(site.x, site.y, site.isMountain ? 56 : 46, site.isMountain ? 38 : 30, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 5;
+        ctx.stroke();
 
-          ctx.strokeStyle = ringColor;
-          ctx.globalAlpha = 0.28 + Math.sin(s.time * 3 + site.x) * 0.14;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.ellipse(site.x, site.y, site.isMountain ? 74 : 60, site.isMountain ? 50 : 40, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        } else {
-          ctx.fillStyle = '#2b2623';
-          ctx.beginPath();
-          ctx.ellipse(site.x, site.y, 38, 24, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#645c55';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([7, 6]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+        ctx.strokeStyle = ringColor;
+        ctx.globalAlpha = 0.28 + Math.sin(s.time * 3 + site.x) * 0.14;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(site.x, site.y, site.isMountain ? 74 : 60, site.isMountain ? 50 : 40, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
 
       // Floating biome particles
@@ -1324,37 +1294,35 @@ export function WorldCanvas({
       ctx.textBaseline = 'middle';
 
       for (const site of CONTINENT_SITES) {
-        const isActive = wr.activeSiteIds.includes(site.id);
+        if (!wr.activeSiteIds.includes(site.id)) continue;
         const siteState = wr.sites[site.id];
         const primaryEl = siteState?.elements[0] ?? site.elements[0];
         const color = site.isMountain
           ? '#34d399'
-          : !isActive
-            ? '#8b837b'
-            : primaryEl === 'fire'
-              ? '#ff8a3d'
-              : primaryEl === 'water'
-                ? '#38bdf8'
-                : primaryEl === 'wind'
-                  ? '#5eead4'
-                  : '#f2b857';
+          : primaryEl === 'fire'
+            ? '#ff8a3d'
+            : primaryEl === 'water'
+              ? '#38bdf8'
+              : primaryEl === 'wind'
+                ? '#5eead4'
+                : '#f2b857';
 
         const dist = Math.hypot(s.player.x - site.x, s.player.y - site.y);
-        const markerY = site.y - 38 + Math.sin(s.time * 3 + site.x * 0.01) * (isActive ? 3 : 1);
+        const markerY = site.y - 38 + Math.sin(s.time * 3 + site.x * 0.01) * 3;
 
         ctx.save();
         ctx.translate(site.x, markerY);
-        ctx.scale(isActive ? mp : 0.85, isActive ? mp : 0.85);
+        ctx.scale(mp, mp);
         ctx.fillStyle = 'rgba(18, 16, 14, 0.88)';
         ctx.strokeStyle = color;
-        ctx.lineWidth = isActive ? 3 : 2;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, 0, site.isMountain ? 20 : 17, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = color;
         ctx.font = 'bold 17px system-ui';
-        ctx.fillText(site.isMountain ? '★' : siteState?.keyGranted ? '✓' : isActive ? '▲' : '·', 0, 1);
+        ctx.fillText(site.isMountain ? '★' : siteState?.keyGranted ? '✓' : '▲', 0, 1);
         ctx.restore();
 
         if (dist < 320 || site.isMountain) {
@@ -1362,16 +1330,14 @@ export function WorldCanvas({
           ctx.save();
           ctx.globalAlpha = alpha;
           ctx.font = 'bold 17px system-ui';
-          const label = isActive
-            ? `${site.name} [${gradeLabel(siteState?.gradeIndex ?? 0)}${!site.isMountain && siteState?.gradeIndex === 3 ? ' · Boss' : ''}]`
-            : `${site.name} (Dormant)`;
+          const label = `${site.name} [${gradeLabel(siteState?.gradeIndex ?? 0)}${!site.isMountain && siteState?.gradeIndex === 3 ? ' · Boss' : ''}]`;
           const tw = ctx.measureText(label).width;
           ctx.fillStyle = 'rgba(16, 14, 12, 0.88)';
           roundRect(ctx, site.x - tw / 2 - 12, markerY - 46, tw + 24, 28, 6);
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.5;
           ctx.strokeRect(site.x - tw / 2 - 12, markerY - 46, tw + 24, 28);
-          ctx.fillStyle = isActive ? '#f8f0dc' : '#a8a29e';
+          ctx.fillStyle = '#f8f0dc';
           ctx.fillText(label, site.x, markerY - 32);
           ctx.restore();
         }
@@ -1441,21 +1407,25 @@ export function WorldCanvas({
 
       for (const site of CONTINENT_SITES) {
         if (!site.isMountain && !isExploredAt(site.x, site.y)) continue;
-        const isActive = wr.activeSiteIds.includes(site.id);
-        if (!isActive) continue;
-        const el = wr.sites[site.id]?.elements[0] ?? site.elements[0];
-        ctx.fillStyle = site.isMountain
-          ? '#34d399'
-          : el === 'fire'
-            ? '#ff7e36'
-            : el === 'water'
-              ? '#38bdf8'
-              : el === 'wind'
-                ? '#5eead4'
-                : '#f2b857';
+        if (!wr.activeSiteIds.includes(site.id)) continue;
+        const gIdx = site.isMountain ? 4 : (wr.sites[site.id]?.gradeIndex ?? 0);
+        const gradeColor =
+          gIdx >= 4
+            ? '#34d399'
+            : gIdx === 3
+              ? '#fde047'
+              : gIdx === 2
+                ? '#a855f7'
+                : gIdx === 1
+                  ? '#f59e0b'
+                  : '#d6d3d1';
+        ctx.fillStyle = gradeColor;
+        ctx.strokeStyle = '#0c0a09';
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.arc(mx + site.x * sx, my + site.y * sy, site.isMountain ? 4.0 : 3.0, 0, Math.PI * 2);
+        ctx.arc(mx + site.x * sx, my + site.y * sy, site.isMountain ? 4.0 : 3.2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
 
       ctx.fillStyle = '#ffe066';

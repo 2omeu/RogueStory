@@ -30,8 +30,26 @@ export function gradeLabel(gradeIndex: number): string {
   return GRADE_SPECS[clamped].label;
 }
 
-export function canFuelCoreWithGrade(coreGradeIndex: number, essenceGradeIndex: number): boolean {
-  return essenceGradeIndex >= coreGradeIndex;
+export function isCoreAtGradePeak(coreGradeIndex: number, currentFuel: number): boolean {
+  const clamped = Math.min(GRADE_SPECS.length - 1, Math.max(0, coreGradeIndex));
+  const grade = GRADE_SPECS[clamped];
+  if (!GRADE_SPECS[clamped + 1]) return false;
+  return currentFuel >= Math.max(0, grade.fuelNeeded - 1);
+}
+
+export function requiredEssenceGradeToFuel(coreGradeIndex: number, currentFuel: number): number {
+  const clamped = Math.min(GRADE_SPECS.length - 1, Math.max(0, coreGradeIndex));
+  if (!GRADE_SPECS[clamped + 1]) return clamped;
+  return isCoreAtGradePeak(clamped, currentFuel) ? clamped + 1 : clamped;
+}
+
+export function canFuelCoreWithGrade(
+  coreGradeIndex: number,
+  essenceGradeIndex: number,
+  currentFuel = 0,
+): boolean {
+  if (!GRADE_SPECS[coreGradeIndex + 1]) return false;
+  return essenceGradeIndex >= requiredEssenceGradeToFuel(coreGradeIndex, currentFuel);
 }
 
 const ZONE_GRADE_MIX_WEIGHTS: Record<number, number[]> = {
@@ -39,7 +57,7 @@ const ZONE_GRADE_MIX_WEIGHTS: Record<number, number[]> = {
   1: [42, 58],
   2: [18, 34, 48],
   3: [10, 20, 30, 40],
-  4: [4, 12, 22, 28, 34],
+  4: [0, 0, 10, 25, 65],
 };
 
 export function rollEssenceGradeInZone(zoneGradeIndex: number, minGrade = 0): number {

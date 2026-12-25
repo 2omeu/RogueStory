@@ -187,6 +187,22 @@ export function addStatus(
   }
 }
 
+export function applyCloudBlind(
+  G: BattleState,
+  u: { x: number; y: number; st: StatusMap },
+  who?: string,
+) {
+  const prev = u.st.blinded ?? 0;
+  u.st.blinded = Math.max(prev, 2);
+  if (prev < 2) {
+    addFloat(G, u.x, u.y, 'Blinded (No Atk)', 'm');
+    if (who) G.log.push(`${who} is engulfed by Mist and cannot attack.`);
+  }
+}
+
+export const isTotallyBlinded = (G: BattleState, u: { x: number; y: number; st?: StatusMap }) =>
+  (u.st?.blinded ?? 0) >= 2 || smokeAt(G, u.x, u.y);
+
 export function tickStatuses(G: BattleState, u: { x: number; y: number; hp: number; st: StatusMap }, who: string) {
   const s = u.st;
   if ((s.poisoned ?? 0) > 0) {
@@ -204,7 +220,6 @@ export function tickStatuses(G: BattleState, u: { x: number; y: number; hp: numb
   }
   if ((s.slow ?? 0) > 0) s.slow = s.slow! - 1;
   if ((s.stunned ?? 0) > 0) s.stunned = s.stunned! - 1;
-  if ((s.blinded ?? 0) > 0) s.blinded = s.blinded! - 1;
 }
 
 export function tickEndOfTurnStatuses(u: { st: StatusMap; weakPower?: number }) {
@@ -213,6 +228,12 @@ export function tickEndOfTurnStatuses(u: { st: StatusMap; weakPower?: number }) 
     if (u.st.weak <= 0) {
       delete u.st.weak;
       delete u.weakPower;
+    }
+  }
+  if ((u.st.blinded ?? 0) > 0) {
+    u.st.blinded = u.st.blinded! - 1;
+    if (u.st.blinded <= 0) {
+      delete u.st.blinded;
     }
   }
 }

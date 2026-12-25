@@ -524,7 +524,7 @@ export default function App() {
       depletedEssenceNodes: [...prev.depletedEssenceNodes, node.id],
       lastNote: `Touched the ${elLabel} vein inside ${node.name}.`,
     }));
-    const rolledGrade = rollEssenceGradeInZone(activeCave.gradeIndex ?? 0);
+    const rolledGrade = rollEssenceGradeInZone(activeCave.gradeIndex ?? 0, activeCave.isMountain ? 4 : 0);
     openEssenceReward(`${elLabel} Vein Essence`, [el], rolledGrade);
   };
 
@@ -663,9 +663,9 @@ export default function App() {
     setPendingReward(null);
   };
 
-  // Fuel Core: advances Grade (strictly gated by Essence grade >= Core grade), offers 1 card choice every 2 Essences fueled
+  // Fuel Core: advances Grade (Peak requires next grade+ Essence), offers 1 card choice every 2 Essences fueled
   const handleFuelCore = (essence: EssenceElement, gradeIndex: number) => {
-    if (!canFuelCoreWithGrade(core.gradeIndex, gradeIndex)) return;
+    if (!canFuelCoreWithGrade(core.gradeIndex, gradeIndex, core.fuel)) return;
     const grade = GRADE_SPECS[Math.min(GRADE_SPECS.length - 1, core.gradeIndex)];
     const nextGrade = GRADE_SPECS[core.gradeIndex + 1];
 
@@ -849,7 +849,8 @@ export default function App() {
     }
 
     const zoneGrade = activeCave.gradeIndex ?? 0;
-    const droppedGrade = rollEssenceGradeInZone(zoneGrade, isBossVictory ? Math.max(0, zoneGrade - 1) : 0);
+    const minDropGrade = activeCave.isMountain ? 3 : isBossVictory ? Math.max(0, zoneGrade - 1) : 0;
+    const droppedGrade = rollEssenceGradeInZone(zoneGrade, minDropGrade);
     const droppedEssences = pickBattleEssences(initialFoeKeys, activeCave.elements);
     setBattleOpts(null);
     setBattleNodeId(null);

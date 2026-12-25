@@ -17,7 +17,15 @@ import {
 import { sound } from '../game/audio';
 import { canMoveToNode, deckRows, getCaveNode, isEssenceNodeType, nodeEssenceElement } from '../game/cave';
 import { cardLabel, ELEMENT_META, RECIPE_META } from '../game/data/cards';
-import { ESSENCES_PER_CARD, FORGE_ITEMS, GRADE_SPECS, gradeLabel, SOUL_SEALS } from '../game/data/progression';
+import {
+  ESSENCES_PER_CARD,
+  FORGE_ITEMS,
+  GRADE_SPECS,
+  gradeLabel,
+  isCoreAtGradePeak,
+  requiredEssenceGradeToFuel,
+  SOUL_SEALS,
+} from '../game/data/progression';
 import type {
   CaveNode,
   CaveState,
@@ -450,7 +458,7 @@ export function CaveView({
                   className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-400/45 bg-[#5a3b1a] px-4 py-2.5 text-sm font-semibold text-amber-50 transition hover:bg-[#704920]"
                 >
                   <ElementIcon el={currentEssenceEl} className="h-4 w-4" />
-                  Channel {ELEMENT_META[currentEssenceEl].label} Essence (up to {zoneGradeText})
+                  Channel {ELEMENT_META[currentEssenceEl].label} Essence ({cave.isMountain ? 'Jade Grade' : `up to ${zoneGradeText}`})
                 </button>
               )}
 
@@ -619,7 +627,10 @@ export function CaveView({
 
               <div className="rounded-lg border border-stone-700/60 bg-[#211b17] p-3 text-stone-300">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-amber-200">Essence Fueling ({grade.label}+ Required)</span>
+                  <span className="font-medium text-amber-200">
+                    Essence Fueling ({nextGrade ? `${gradeLabel(requiredEssenceGradeToFuel(core.gradeIndex, core.fuel))}+ Required` : 'Peak Reached'}
+                    {isCoreAtGradePeak(core.gradeIndex, core.fuel) ? ' · Peak Breakthrough' : ''})
+                  </span>
                   <span className="font-mono-num text-[11px] text-amber-300">
                     {ESSENCES_PER_CARD - core.fuelCardProgress} Fuel until next card choice
                   </span>

@@ -262,6 +262,9 @@ export interface PendingPlayerAttack {
   speed: number;
   tiles: Point[];
   path: Point[];
+  ray?: Point[];
+  rayIndex?: number;
+  shape?: 'T' | 'cone';
   line: boolean;
   from: Point;
   aimEnd: Point;

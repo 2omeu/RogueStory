@@ -1,10 +1,11 @@
 import { FIRE_DMG, GRID_SIZE, MOVES } from '../data/cards';
 import type { AtkCardDef, BattleObstacle, BattleState, Point } from '../types';
 import {
-  addStatus,
+  applyCloudBlind,
   areaTiles,
   blockerAt,
   dd,
+  effectiveRange,
   entityName,
   hurtEntity,
   inb,
@@ -41,6 +42,13 @@ export function smokeTiles(G: BattleState, ts: Point[]) {
     if (inb(t.x, t.y) && !obsAt(G, t.x, t.y)) {
       G.smoke[`${t.x},${t.y}`] = 2;
       spawnVfx('smoke', t.x, t.y, '#cbd5e1');
+      if (G.p.x === t.x && G.p.y === t.y) {
+        applyCloudBlind(G, G.p, 'You');
+      }
+      const f = G.foes.find((foe) => foe.hp > 0 && foe.x === t.x && foe.y === t.y);
+      if (f) {
+        applyCloudBlind(G, f, entityName(f));
+      }
     }
   });
 }
@@ -48,8 +56,7 @@ export function smokeTiles(G: BattleState, ts: Point[]) {
 export function smokeMove(G: BattleState, u: { x: number; y: number; t?: string; st: Record<string, number | undefined> }, path: Point[], who?: string) {
   for (const t of path) {
     if (smokeAt(G, t.x, t.y)) {
-      addStatus(G, u, { blinded: 1 });
-      G.log.push(`${who ?? entityName({ t: u.t ?? '' })} steps into ash smoke and is blinded.`);
+      applyCloudBlind(G, u, who ?? entityName({ t: u.t ?? '' }));
       break;
     }
   }
@@ -58,8 +65,7 @@ export function smokeMove(G: BattleState, u: { x: number; y: number; t?: string;
 export function smokeEndTurn(G: BattleState, u: { x: number; y: number; hp: number; t?: string; st: Record<string, number | undefined> }, who?: string) {
   if (u.hp <= 0) return;
   if (smokeAt(G, u.x, u.y)) {
-    addStatus(G, u, { blinded: 1 });
-    G.log.push(`${who ?? entityName({ t: u.t ?? '' })} ends turn in smoke and is blinded.`);
+    applyCloudBlind(G, u, who ?? entityName({ t: u.t ?? '' }));
   }
 }
 
@@ -250,6 +256,48 @@ export function lineTiles(from: Point, to: Point): Point[] {
   return out;
 }
 
+export function rayTiles(from: Point, to: Point, maxRange: number): Point[] {
+  if (!isOrthoLine(from, to) || maxRange <= 0) return [];
+  const dx = Math.sign(to.x - from.x);
+  const dy = Math.sign(to.y - from.y);
+  const out: Point[] = [];
+  for (let step = 1; step <= maxRange; step++) {
+    const x = from.x + dx * step;
+    const y = from.y + dy * step;
+    if (!inb(x, y)) break;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+export function hasSmokeBetween(G: BattleState, from: Point, to: Point): boolean {
+  if (from.x === to.x && from.y === to.y) return false;
+  if (from.x === to.x || from.y === to.y) {
+    const dx = Math.sign(to.x - from.x);
+    const dy = Math.sign(to.y - from.y);
+    let x = from.x + dx;
+    let y = from.y + dy;
+    while (x !== to.x || y !== to.y) {
+      if (smokeAt(G, x, y)) return true;
+      x += dx;
+      y += dy;
+    }
+    return false;
+  }
+  if (Math.abs(to.x - from.x) === 1 && Math.abs(to.y - from.y) === 1) {
+    return smokeAt(G, to.x, from.y) && smokeAt(G, from.x, to.y);
+  }
+  const steps = 16;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const cx = Math.floor(from.x + 0.5 + (to.x - from.x) * t);
+    const cy = Math.floor(from.y + 0.5 + (to.y - from.y) * t);
+    if ((cx === from.x && cy === from.y) || (cx === to.x && cy === to.y)) continue;
+    if (smokeAt(G, cx, cy)) return true;
+  }
+  return false;
+}
+
 export function firstObsBetween(G: BattleState, from: Point, to: Point): BattleObstacle | null {
   if (from.x !== to.x && from.y !== to.y) {
     const o1 = G.obs.find((o) => o.hp > 0 && o.x === to.x && o.y === from.y);
@@ -301,7 +349,9 @@ export function atkTiles(G: BattleState, d: AtkCardDef, x: number, y: number): {
     if (!dx && !dy) return { tiles: [], path: [] };
     const front = { x: G.p.x + dx, y: G.p.y + dy };
     if (!inb(front.x, front.y)) return { tiles: [], path: [] };
-    if (obsAt(G, front.x, front.y)) return { tiles: [front], path: [] };
+    if (effectiveRange(G.p, d.r) <= 1 || obsAt(G, front.x, front.y) || smokeAt(G, front.x, front.y)) {
+      return { tiles: [front], path: [] };
+    }
     const back = [
       { x: front.x + dx - dy, y: front.y + dy + dx },
       { x: front.x + dx, y: front.y + dy },
@@ -312,10 +362,10 @@ export function atkTiles(G: BattleState, d: AtkCardDef, x: number, y: number): {
   if (!d.line) return { tiles: areaTiles({ x, y }, d.a), path: [] };
   const path = lineTiles(G.p, { x, y });
   if (!path.length) return { tiles: [], path: [] };
-  let e = d.pull ? path.length - 1 : path.findIndex((t) => blockerAt(G, t.x, t.y));
+  let e = path.findIndex((t) => smokeAt(G, t.x, t.y) || (!d.pull && blockerAt(G, t.x, t.y)));
   if (e < 0) e = path.length - 1;
   const tip = path[e];
-  if (d.shape === 'T' && e === 2) {
+  if (d.shape === 'T' && e === 2 && !smokeAt(G, tip.x, tip.y)) {
     const dx = Math.sign(x - G.p.x);
     const dy = Math.sign(y - G.p.y);
     const tTiles = [

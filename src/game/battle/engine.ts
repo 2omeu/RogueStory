@@ -12,11 +12,11 @@ import type {
   HandCard,
   IncomingAttack,
   MoveCardDef,
+  PendingPlayerAttack,
   Point,
   ReactionMoveCommitted,
   ReactionMovePending,
   Selection,
-  StagedReactionAction,
   StatusMap,
 } from '../types';
 import {
@@ -41,6 +41,7 @@ import {
   hurtEntity,
   inb,
   isOrthoLine,
+  isTotallyBlinded,
   makeFoe,
   makeHandCard,
   makePile,
@@ -64,10 +65,11 @@ import {
   findMovePath,
   firstObsBetween,
   hasLineOfSight,
+  hasSmokeBetween,
   igniteTiles,
-  lineTiles,
   placeWallAt,
   pushEntity,
+  rayTiles,
   smokeEndTurn,
   smokeMove,
   smokeTiles,
@@ -136,9 +138,11 @@ export function validMv(G: BattleState, x: number, y: number, d: MoveCardDef, fr
 }
 
 export function validAt(G: BattleState, x: number, y: number, d: AtkCardDef): boolean {
+  if (isTotallyBlinded(G, G.p)) return false;
   const n = dd({ x, y }, G.p);
   const maxR = effectiveRange(G.p, d.r);
   if (!inb(x, y) || n < (d.self ? 0 : 1) || n > maxR) return false;
+  if (n > 1 && hasSmokeBetween(G, G.p, { x, y })) return false;
   if (d.line) return isOrthoLine(G.p, { x, y });
   if (!d.lob && n > 1 && !hasLineOfSight(G, G.p, { x, y })) return false;
   return true;
@@ -465,6 +469,7 @@ export class BattleController {
     }
 
     if (G.phase === 'reaction' && type !== 'mv') return;
+    if (G.phase === 'player' && type === 'at' && isTotallyBlinded(G, G.p)) return;
     if (G.phase === 'reaction' && !this.mvFind(u)) return;
     if (G.sel && G.sel.u === u) {
       G.sel = null;
@@ -781,6 +786,7 @@ export class BattleController {
   confirmAttack() {
     const G = this.G;
     if (G.busy || G.over || G.phase !== 'player' || !G.sel || G.sel.type !== 'at' || !G.aim) return;
+    if (isTotallyBlinded(G, G.p)) return;
     const s = G.sel;
     const c = G.at.hand.find((q) => q.u === s.u);
     if (!c) return;
@@ -797,10 +803,15 @@ export class BattleController {
     G.energizeArmed = false;
     G.recycleArmed = false;
     const { tiles, path } = atkTiles(G, d, x, y);
+    const isStraightLine = !!d.line && d.shape !== 'cone' && !d.pull;
+    const rawRay = isStraightLine ? rayTiles(G.p, { x, y }, effectiveRange(G.p, d.r)) : [];
+    const smokeCut = rawRay.findIndex((t) => smokeAt(G, t.x, t.y));
+    const fullRay = smokeCut >= 0 ? rawRay.slice(0, smokeCut + 1) : rawRay;
+
     if (d.fire) igniteTiles(G, [...path, ...tiles]);
     if (d.extinguish) {
       const ext = extinguishTiles(G, [...path, ...tiles]);
-      if (ext > 0) {
+      if (ext > 0 && tiles.length) {
         addFloat(G, tiles[0].x, tiles[0].y, 'Extinguished', 'b');
         G.log.push(`${d.n} extinguishes ${ext} fire tile(s).`);
       }
@@ -817,11 +828,17 @@ export class BattleController {
       }
     }
 
-    const victims = G.foes.filter((f) => tiles.some((t) => t.x === f.x && t.y === f.y));
-    const hitObs = G.obs.filter((o) => tiles.some((t) => t.x === o.x && t.y === o.y));
+    const victims = isStraightLine
+      ? G.foes.filter((f) => f.hp > 0 && fullRay.some((t) => t.x === f.x && t.y === f.y))
+      : G.foes.filter((f) => f.hp > 0 && tiles.some((t) => t.x === f.x && t.y === f.y));
+    const hitObs = isStraightLine
+      ? G.obs.filter((o) => o.hp > 0 && fullRay.some((t) => t.x === o.x && t.y === o.y))
+      : G.obs.filter((o) => o.hp > 0 && tiles.some((t) => t.x === o.x && t.y === o.y));
+
     if (!victims.length && !hitObs.length) {
-      if (d.fire || d.smoke || d.extinguish || d.heal) {
-        playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, tiles, { line: !!d.line && d.shape !== 'cone', lob: !!d.lob });
+      if (d.fire || d.smoke || d.extinguish || d.heal || isStraightLine) {
+        const vfxTargets = isStraightLine && fullRay.length ? [fullRay[fullRay.length - 1]] : tiles;
+        playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, vfxTargets, { line: isStraightLine, lob: !!d.lob });
       } else {
         sound.click();
       }
@@ -876,17 +893,21 @@ export class BattleController {
         }
       : undefined;
 
-    playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, tiles, { line: !!d.line && d.shape !== 'cone', lob: !!d.lob });
+    const vfxTargets = isStraightLine && fullRay.length ? [fullRay[fullRay.length - 1]] : tiles;
+    playAttackVfx(d.n, { x: G.p.x, y: G.p.y }, vfxTargets, { line: !!d.line && d.shape !== 'cone', lob: !!d.lob });
     G.pendingPlayerAttack = {
       name: d.n,
       damage: effectiveDamage(G.p, d.d),
       speed: d.v,
       tiles,
       path,
+      ray: isStraightLine ? fullRay : undefined,
+      rayIndex: isStraightLine ? 0 : undefined,
+      shape: d.shape,
       line: !!d.line && d.shape !== 'cone',
       from: { x: G.p.x, y: G.p.y },
       aimEnd: { x, y },
-      center: tiles[0],
+      center: tiles[0] ?? { x, y },
       st: appliedSt,
       weakPower: scaledWeak?.power,
       push: d.push,
@@ -901,131 +922,120 @@ export class BattleController {
     };
     G.phase = 'enemyResponse';
     G.busy = true;
-    const totalReacting = victims.length + collisionVictims.length;
-    G.log.push(`You telegraph ${d.n}${s.en ? ' (+)' : ''}${totalReacting ? `. ${totalReacting} foe(s) react.` : '.'}`);
+    const initialCount = isStraightLine ? 1 : victims.length + collisionVictims.length;
+    G.log.push(`You telegraph ${d.n}${s.en ? ' (+)' : ''}${initialCount ? '. Foes react.' : '.'}`);
     this.emit();
     this.schedule(() => this.resolvePlayerAttack(), 350);
   }
 
-  private resolvePlayerAttack() {
+  private resolveFoeAvoidTiles(
+    f: BattleFoe,
+    speed: number,
+    damage: number,
+    avoidTiles: Point[],
+    isDisabling = false,
+  ): { evaded: boolean; blocked: number } {
+    const G = this.G;
+    let blocked = 0;
+    const lethal = f.hp <= damage;
+    const stun = (f.st.stunned ?? 0) > 0;
+    const willReact = (c: { c?: number }) =>
+      !stun && (lethal || isDisabling || f.en - (c.c || 1) >= 1 || Math.random() < 0.35);
+
+    const reaction = f.hand.find(
+      (c) =>
+        c.type === 'dodge' &&
+        effectiveSpeed(f, c.v) >= speed &&
+        (c.m ?? 0) > 0 &&
+        f.en >= (c.c || 1) &&
+        willReact(c),
+    );
+    if (reaction && reaction.m) {
+      const options: Array<{ x: number; y: number; path: Point[]; s: number }> = [];
+      for (let qy = 0; qy < GRID_SIZE; qy++) {
+        for (let qx = 0; qx < GRID_SIZE; qx++) {
+          const q = { x: qx, y: qy };
+          const dist = dd(f, q);
+          if (dist < 1 || dist > reaction.m) continue;
+          if (avoidTiles.some((t) => t.x === q.x && t.y === q.y)) continue;
+          const dPath = findMovePath(G, { x: f.x, y: f.y }, q, reaction.m, { ignoreId: f.u, isEnemy: true });
+          if (dPath) options.push({ x: q.x, y: q.y, path: dPath, s: 0 });
+        }
+      }
+      if (options.length) {
+        const want = getEnemyDef(f.t)?.want ?? 1;
+        options.forEach((q) => {
+          const onFire = G.fire[`${q.x},${q.y}`] ? 100 : 0;
+          const pathFire = q.path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 60 : 0;
+          q.s = Math.abs(dd(q, G.p) - want) + onFire + pathFire + Math.random() * 0.5;
+        });
+        options.sort((a, b) => a.s - b.s);
+        const q = options[0];
+        const ox = f.x;
+        const oy = f.y;
+        spawnMoveTrail(foeAvatar(f), [{ x: ox, y: oy }, ...q.path]);
+        f.x = q.x;
+        f.y = q.y;
+        if (reaction.smoke) {
+          smokeTiles(G, [{ x: ox, y: oy }]);
+          addFloat(G, ox, oy, 'SMOKE', 'a', undefined, 1300);
+          G.log.push(`${entityName(f)} drops ash smoke while escaping.`);
+        }
+        spendEnemyCard(G, f, reaction);
+        addFloat(G, f.x, f.y, 'DODGE', 'a', undefined, 1350);
+        burnMove(G, f, q.path);
+        smokeMove(G, f, q.path);
+        return { evaded: true, blocked: 0 };
+      }
+    }
+
+    const guard = f.hand.find(
+      (c) =>
+        (c.type === 'guard' || (c.type === 'dodge' && (c.block ?? 0) > 0)) &&
+        f.en >= (c.c || 1) &&
+        willReact(c) &&
+        (c.type === 'dodge' || effectiveSpeed(f, c.v) >= speed),
+    );
+    if (guard) {
+      blocked = guard.block ?? 1;
+      spendEnemyCard(G, f, guard);
+      addFloat(G, f.x, f.y, `GUARD -${blocked}`, 'a', undefined, 1350);
+      G.log.push(`${entityName(f)} guards with ${guard.n} (D-${blocked}).`);
+    }
+    return { evaded: false, blocked };
+  }
+
+  private applyPlayerHitToFoe(f: BattleFoe, p: PendingPlayerAttack, blocked: number) {
+    const G = this.G;
+    const armor = p.brk ? 0 : (f.armor || 0) + (f.tempArmor || 0);
+    const totalPrevented = Math.min(p.damage, blocked + armor);
+    const dmg = Math.max(0, p.damage - totalPrevented);
+    f.hp -= dmg;
+    if (dmg > 0) addFloat(G, f.x, f.y, `-${dmg}`, 'd', 'p');
+    if (totalPrevented > 0) addFloat(G, f.x, f.y, `Block ${totalPrevented}`, 'b');
+    if (dmg === 0 && totalPrevented === 0) addFloat(G, f.x, f.y, '0', 'm');
+    if (p.st) addStatus(G, f, p.st, p.weakPower ?? 1);
+    G.log.push(`${p.name} strikes ${entityName(f)} (-${dmg}${armor ? ` · armor -${armor}` : ''}).`);
+  }
+
+  private finishPlayerAttack(slideOverride?: Array<{ t: string; x: number; y: number; hp: number; armor?: number; u?: number }>) {
     const G = this.G;
     const p = G.pendingPlayerAttack;
-    if (!p || G.phase !== 'enemyResponse') return;
-
-    for (const id of p.victims) {
-      const f = G.foes.find((o) => o.u === id);
-      if (!f) continue;
-      let blocked = 0;
-      let evaded = false;
-      const lethal = f.hp <= p.damage;
-      const isDisabling = !!(p.st?.stunned && p.st.stunned > 0);
-      const stun = (f.st.stunned ?? 0) > 0;
-      const willReact = (c: { c?: number }) => !stun && (lethal || isDisabling || f.en - (c.c || 1) >= 1 || Math.random() < 0.35);
-
-      const reaction = f.hand.find(
-        (c) => c.type === 'dodge' && effectiveSpeed(f, c.v) >= p.speed && (c.m ?? 0) > 0 && f.en >= (c.c || 1) && willReact(c),
-      );
-      if (reaction && reaction.m) {
-        const options: Array<{ x: number; y: number; path: Point[]; s: number }> = [];
-        for (let qy = 0; qy < GRID_SIZE; qy++) {
-          for (let qx = 0; qx < GRID_SIZE; qx++) {
-            const q = { x: qx, y: qy };
-            const dist = dd(f, q);
-            if (dist < 1 || dist > reaction.m) continue;
-            if (p.tiles.some((t) => t.x === q.x && t.y === q.y)) continue;
-            const dPath = findMovePath(G, { x: f.x, y: f.y }, q, reaction.m, { ignoreId: f.u, isEnemy: true });
-            if (dPath) options.push({ x: q.x, y: q.y, path: dPath, s: 0 });
-          }
-        }
-        if (options.length) {
-          const want = getEnemyDef(f.t)?.want ?? 1;
-          options.forEach((q) => {
-            const onFire = G.fire[`${q.x},${q.y}`] ? 100 : 0;
-            const pathFire = q.path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 60 : 0;
-            const onLine = p.line && p.path.some((pt) => pt.x === q.x && pt.y === q.y) ? 80 : 0;
-            q.s = Math.abs(dd(q, G.p) - want) + onFire + pathFire + onLine + Math.random() * 0.5;
-          });
-          options.sort((a, b) => a.s - b.s);
-          const q = options[0];
-          const ox = f.x;
-          const oy = f.y;
-          spawnMoveTrail(foeAvatar(f), [{ x: ox, y: oy }, ...q.path]);
-          f.x = q.x;
-          f.y = q.y;
-          if (reaction.smoke) {
-            smokeTiles(G, [{ x: ox, y: oy }]);
-            addFloat(G, ox, oy, 'SMOKE', 'a', undefined, 1300);
-            G.log.push(`${entityName(f)} drops ash smoke while escaping.`);
-          }
-          spendEnemyCard(G, f, reaction);
-          evaded = true;
-          addFloat(G, f.x, f.y, `DODGE`, 'a', undefined, 1350);
-          G.log.push(`${entityName(f)} uses ${reaction.n} to evade ${p.name}.`);
-          burnMove(G, f, q.path);
-          smokeMove(G, f, q.path);
-        }
-      }
-
-      if (!evaded) {
-        const guard = f.hand.find(
-          (c) =>
-            (c.type === 'guard' || (c.type === 'dodge' && (c.block ?? 0) > 0)) &&
-            f.en >= (c.c || 1) &&
-            willReact(c) &&
-            (c.type === 'dodge' || effectiveSpeed(f, c.v) >= p.speed),
-        );
-        if (guard) {
-          blocked = guard.block ?? 1;
-          spendEnemyCard(G, f, guard);
-          addFloat(G, f.x, f.y, `GUARD -${blocked}`, 'a', undefined, 1350);
-          G.log.push(`${entityName(f)} guards with ${guard.n} (D-${blocked}).`);
-        }
-        if (p.tiles.some((t) => t.x === f.x && t.y === f.y)) {
-          const armor = p.brk ? 0 : (f.armor || 0) + (f.tempArmor || 0);
-          const totalPrevented = Math.min(p.damage, blocked + armor);
-          const dmg = Math.max(0, p.damage - totalPrevented);
-          f.hp -= dmg;
-          if (dmg > 0) addFloat(G, f.x, f.y, `-${dmg}`, 'd', 'p');
-          if (totalPrevented > 0) addFloat(G, f.x, f.y, `Block ${totalPrevented}`, 'b');
-          if (dmg === 0 && totalPrevented === 0) addFloat(G, f.x, f.y, '0', 'm');
-          if (p.st) addStatus(G, f, p.st, p.weakPower ?? 1);
-          G.log.push(`${p.name} strikes ${entityName(f)} (-${dmg}${armor ? ` · armor -${armor}` : ''}).`);
-        } else {
-          G.log.push(`${entityName(f)} cleared the area before impact.`);
-        }
-      }
+    if (!p) {
+      G.busy = false;
+      G.phase = 'player';
+      this.emit();
+      return;
     }
 
-    if (p.line && !p.pull && p.from && p.aimEnd) {
-      const ray = lineTiles(p.from, p.aimEnd);
-      const first = ray.find((t) => G.foes.some((f) => f.hp > 0 && f.x === t.x && f.y === t.y) || obsAt(G, t.x, t.y));
-      if (first) {
-        const interceptor = G.foes.find((f) => f.hp > 0 && f.x === first.x && f.y === first.y);
-        if (interceptor && !p.victims.includes(interceptor.u)) {
-          const idmg = hurtEntity(G, interceptor, p.damage, undefined, p.brk);
-          if (p.st) addStatus(G, interceptor, p.st, p.weakPower ?? 1);
-          G.log.push(`${p.name} intercepts ${entityName(interceptor)} along the line (-${idmg}).`);
-        } else if (interceptor && p.victims.includes(interceptor.u) && !p.tiles.some((t) => t.x === interceptor.x && t.y === interceptor.y)) {
-          const idmg = hurtEntity(G, interceptor, p.damage, undefined, p.brk);
-          if (p.st) addStatus(G, interceptor, p.st, p.weakPower ?? 1);
-          G.log.push(`${p.name} clips ${entityName(interceptor)} along the line (-${idmg}).`);
-        }
-      }
-    }
-
-    p.obs.forEach((id) => {
-      const o = G.obs.find((q) => q.u === id);
-      if (o) hurtEntity(G, o, p.damage, undefined, p.brk);
-    });
-
-    // Collision reactions for enemies standing in the slide/pull collision lane
+    // Collision reactions + slide/pull resolution
     const collisionGuard: Record<number, number> = {};
-    if ((p.push || p.pull) && p.collisionVictims?.length) {
+    const slideMovers = slideOverride ?? [...G.foes, ...G.obs].filter((e) => e.hp > 0 && p.tiles.some((t) => t.x === e.x && t.y === e.y));
+    if ((p.push || p.pull) && slideMovers.length > 0) {
       const nSlide = p.push ?? p.pull ?? 0;
       const slideDanger = new Set<string>();
-      const inT = (pt: Point) => p.tiles.some((t) => t.x === pt.x && t.y === pt.y);
-      const activeMovers = [...G.foes, ...G.obs].filter((e) => e.hp > 0 && inT(e));
-      for (const mover of activeMovers) {
+      const moverIds = new Set(slideMovers.map((m) => m.u));
+      for (const mover of slideMovers) {
         const origin = mover.x === p.center.x && mover.y === p.center.y ? G.p : p.center;
         let dx = mover.x - origin.x;
         let dy = mover.y - origin.y;
@@ -1049,9 +1059,10 @@ export class BattleController {
         }
       }
 
-      for (const cid of p.collisionVictims) {
-        const cf = G.foes.find((f) => f.hp > 0 && f.u === cid);
-        if (!cf || !slideDanger.has(`${cf.x},${cf.y}`)) continue;
+      const potentialColliders = G.foes.filter(
+        (cf) => cf.hp > 0 && !moverIds.has(cf.u) && slideDanger.has(`${cf.x},${cf.y}`),
+      );
+      for (const cf of potentialColliders) {
         const stun = (cf.st.stunned ?? 0) > 0;
         const lethal = cf.hp <= 2;
         const willReact = (c: { c?: number }) => !stun && (lethal || cf.en - (c.c || 1) >= 1 || Math.random() < 0.4);
@@ -1109,15 +1120,10 @@ export class BattleController {
           }
         }
       }
-    }
 
-    if (p.push || p.pull) {
-      const n = p.push ?? p.pull ?? 0;
       const c = p.center;
-      const inT = (e: Point) => p.tiles.some((t) => t.x === e.x && t.y === e.y);
-      const targets: Array<{ t: string; x: number; y: number; hp: number; armor?: number; u?: number }> = [...G.foes, ...G.obs];
-      targets
-        .filter((e) => e.hp > 0 && inT(e))
+      slideMovers
+        .filter((e) => e.hp > 0)
         .sort((a, b) => (p.pull ? dd(a, c) - dd(b, c) : dd(b, c) - dd(a, c)))
         .forEach((e) => {
           const origin = e.x === c.x && e.y === c.y ? G.p : c;
@@ -1136,7 +1142,7 @@ export class BattleController {
             dx = -dx;
             dy = -dy;
           }
-          pushEntity(G, e, dx, dy, n, collisionGuard);
+          pushEntity(G, e, dx, dy, nSlide, collisionGuard);
         });
     }
 
@@ -1146,6 +1152,127 @@ export class BattleController {
     G.phase = 'player';
     if (checkBattleEnd(G) && G.over === 'win') sound.victory();
     this.emit();
+  }
+
+  private resolvePlayerLineStep() {
+    const G = this.G;
+    const p = G.pendingPlayerAttack;
+    if (!p || G.phase !== 'enemyResponse' || !p.ray?.length) {
+      this.finishPlayerAttack([]);
+      return;
+    }
+
+    const isDisabling = !!(p.st?.stunned && p.st.stunned > 0);
+    let idx = p.rayIndex ?? 0;
+
+    while (idx < p.ray.length) {
+      const t = p.ray[idx];
+      p.center = t;
+
+      if (smokeAt(G, t.x, t.y)) {
+        addFloat(G, t.x, t.y, 'Mist Blocked', 'b');
+        G.log.push(`${p.name} disperses in the Mist cloud.`);
+        this.finishPlayerAttack([]);
+        return;
+      }
+
+      if (p.shape === 'T' && idx === 2) {
+        const dx = Math.sign(t.x - p.from.x);
+        const dy = Math.sign(t.y - p.from.y);
+        const wings = [
+          { x: t.x - dy, y: t.y + dx },
+          { x: t.x + dy, y: t.y - dx },
+        ].filter((q) => inb(q.x, q.y));
+        const tZone = [t, ...wings];
+        const tFoes = G.foes.filter((foe) => foe.hp > 0 && tZone.some((w) => w.x === foe.x && w.y === foe.y));
+        for (const tf of tFoes) {
+          const { evaded, blocked } = this.resolveFoeAvoidTiles(tf, p.speed, p.damage, tZone, isDisabling);
+          if (!evaded) this.applyPlayerHitToFoe(tf, p, blocked);
+          else G.log.push(`${entityName(tf)} evades the ${p.name} flare.`);
+        }
+        G.obs
+          .filter((ob) => ob.hp > 0 && tZone.some((w) => w.x === ob.x && w.y === ob.y))
+          .forEach((ob) => hurtEntity(G, ob, p.damage, undefined, p.brk));
+        p.tiles = tZone;
+        this.finishPlayerAttack([]);
+        return;
+      }
+
+      const obs = G.obs.find((o) => o.hp > 0 && o.x === t.x && o.y === t.y);
+      if (obs) {
+        hurtEntity(G, obs, p.damage, undefined, p.brk);
+        p.tiles = [t];
+        G.log.push(`${p.name} impacts ${OBS[obs.t].n}.`);
+        this.finishPlayerAttack(p.push ? [obs] : []);
+        return;
+      }
+
+      const f = G.foes.find((foe) => foe.hp > 0 && foe.x === t.x && foe.y === t.y);
+      if (f) {
+        const remainingRay = p.ray.slice(idx);
+        const { evaded, blocked } = this.resolveFoeAvoidTiles(f, p.speed, p.damage, remainingRay, isDisabling);
+        if (evaded) {
+          G.log.push(`${entityName(f)} evades ${p.name} — shot continues down the line!`);
+          const hasNextTarget = p.ray
+            .slice(idx + 1)
+            .some(
+              (nt) =>
+                G.foes.some((foe) => foe.hp > 0 && foe.x === nt.x && foe.y === nt.y) ||
+                G.obs.some((ob) => ob.hp > 0 && ob.x === nt.x && ob.y === nt.y),
+            ) || (p.shape === 'T' && idx < 2);
+          if (hasNextTarget) {
+            p.rayIndex = idx + 1;
+            playAttackVfx(p.name, t, [p.ray[p.ray.length - 1]], { line: true });
+            this.emit();
+            this.schedule(() => this.resolvePlayerLineStep(), 320);
+            return;
+          }
+          idx++;
+          continue;
+        }
+        this.applyPlayerHitToFoe(f, p, blocked);
+        p.tiles = [t];
+        this.finishPlayerAttack(p.push ? [f] : []);
+        return;
+      }
+
+      idx++;
+    }
+
+    G.log.push(`${p.name} continues to the end of its range.`);
+    this.finishPlayerAttack([]);
+  }
+
+  private resolvePlayerAttack() {
+    const G = this.G;
+    const p = G.pendingPlayerAttack;
+    if (!p || G.phase !== 'enemyResponse') return;
+
+    if (p.line && !p.pull && p.ray?.length) {
+      this.resolvePlayerLineStep();
+      return;
+    }
+
+    const isDisabling = !!(p.st?.stunned && p.st.stunned > 0);
+    for (const id of p.victims) {
+      const f = G.foes.find((o) => o.u === id);
+      if (!f) continue;
+      const { evaded, blocked } = this.resolveFoeAvoidTiles(f, p.speed, p.damage, p.tiles, isDisabling);
+      if (evaded) {
+        G.log.push(`${entityName(f)} evades ${p.name}.`);
+      } else if (p.tiles.some((t) => t.x === f.x && t.y === f.y)) {
+        this.applyPlayerHitToFoe(f, p, blocked);
+      } else {
+        G.log.push(`${entityName(f)} cleared the area before impact.`);
+      }
+    }
+
+    p.obs.forEach((id) => {
+      const o = G.obs.find((q) => q.u === id);
+      if (o) hurtEntity(G, o, p.damage, undefined, p.brk);
+    });
+
+    this.finishPlayerAttack();
   }
 
   confirmReactionMove() {
@@ -1431,37 +1558,73 @@ export class BattleController {
         const tooSlow = G.reactionMoves.some((m) => m.v < a.v);
 
         if (a.line) {
-          const first = a.path.find(
-            (t) =>
-              G.foes.some((f) => f.hp > 0 && f.u !== a.foe && f.x === t.x && f.y === t.y) ||
-              (pos.x === t.x && pos.y === t.y) ||
-              G.obs.some((o) => o.hp > 0 && o.x === t.x && o.y === t.y),
-          );
-          if (first) {
-            const foe = G.foes.find((f) => f.hp > 0 && f.u !== a.foe && f.x === first.x && f.y === first.y);
-            const playerHit = pos.x === first.x && pos.y === first.y;
-            const obs = G.obs.find((o) => o.hp > 0 && o.x === first.x && o.y === first.y);
-            if (playerHit) {
-              this.applyHitToPlayer(a, state, tooSlow ? 'catches you before the dodge completes' : 'strikes you in the path');
-            } else if (foe) {
-              hurtEntity(G, foe, a.d);
+          let impacted = false;
+          for (let pi = 0; pi < a.path.length; pi++) {
+            const t = a.path[pi];
+            if (smokeAt(G, t.x, t.y)) {
+              addFloat(G, t.x, t.y, 'Mist Blocked', 'b');
               dodgedCount += 1;
-              G.log.push(`${a.name} hits ${entityName(foe)} in the path (-${a.d}).`);
-            } else if (obs) {
+              G.log.push(`${a.name} disperses in the Mist cloud.`);
+              impacted = true;
+              break;
+            }
+            if (pos.x === t.x && pos.y === t.y) {
+              this.applyHitToPlayer(a, state, tooSlow ? 'catches you before the dodge completes' : 'strikes you in the path');
+              impacted = true;
+              break;
+            }
+            const foe = G.foes.find((f) => f.hp > 0 && f.u !== a.foe && f.x === t.x && f.y === t.y);
+            if (foe) {
+              const synth: PendingPlayerAttack = {
+                name: a.name,
+                damage: a.d,
+                speed: a.v,
+                tiles: a.path.slice(pi),
+                path: [],
+                line: true,
+                from: src ? { x: src.x, y: src.y } : t,
+                aimEnd: a.path[a.path.length - 1] ?? t,
+                center: t,
+                st: a.st,
+                weakPower: a.weakPower,
+                obs: [],
+                victims: [foe.u],
+              };
+              const { evaded, blocked } = this.resolveFoeAvoidTiles(foe, a.v, a.d, a.path.slice(pi));
+              if (evaded) {
+                dodgedCount += 1;
+                G.log.push(`${entityName(foe)} dodges ${a.name} — line continues!`);
+                continue;
+              }
+              this.applyPlayerHitToFoe(foe, synth, blocked);
+              dodgedCount += 1;
+              impacted = true;
+              break;
+            }
+            const obs = G.obs.find((o) => o.hp > 0 && o.x === t.x && o.y === t.y);
+            if (obs) {
               hurtEntity(G, obs, a.d);
               addFloat(G, obs.x, obs.y, 'Blocked', 'b');
               dodgedCount += 1;
               G.log.push(`${a.name} strikes ${OBS[obs.t].n} in the path (-${a.d}).`);
+              impacted = true;
+              break;
             }
-          } else {
+          }
+          if (!impacted) {
             dodgedCount += 1;
             G.log.push(`${a.name} misses every target in its path.`);
           }
         } else {
           if (a.fire) igniteTiles(G, a.tiles);
           if (a.smoke) smokeTiles(G, a.tiles);
-          const blkObs = !a.lob && (a.r || 1) > 1 && src ? firstObsBetween(G, src, pos) : null;
-          if (blkObs) {
+          const smokeBlocked = (a.r || 1) > 1 && src && hasSmokeBetween(G, src, pos);
+          const blkObs = !smokeBlocked && !a.lob && (a.r || 1) > 1 && src ? firstObsBetween(G, src, pos) : null;
+          if (smokeBlocked) {
+            addFloat(G, pos.x, pos.y, 'Mist Blocked', 'b');
+            dodgedCount += 1;
+            G.log.push(`${a.name} cannot pierce the Mist cloud.`);
+          } else if (blkObs) {
             const odmg = hurtEntity(G, blkObs, a.d);
             addFloat(G, blkObs.x, blkObs.y, 'Blocked', 'b');
             a._blockedObs = blkObs.u;
@@ -1540,8 +1703,14 @@ export class BattleController {
         if (path === null) continue;
         const dist = dd(q, G.p);
         const pDist = pathDists[`${qx},${qy}`] !== undefined ? pathDists[`${qx},${qy}`] : dist + 4;
+        const isBlindedNow = (f.st.blinded ?? 0) > 0 || smokeAt(G, f.x, f.y);
         const fireStepPenalty = path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 40 : 0;
-        const smokeStepPenalty = !isRanged && !isSupport ? 0 : path.some((pt) => smokeAt(G, pt.x, pt.y)) ? 12 : 0;
+        const smokeStepPenalty = !isRanged && !isSupport && !isBlindedNow
+          ? 0
+          : path.some((pt) => smokeAt(G, pt.x, pt.y))
+            ? 16
+            : 0;
+        const endInSmokePenalty = isBlindedNow && smokeAt(G, q.x, q.y) ? 35 : 0;
         const lineBonus = f.t === 'archer' && isOrthoLine(q, G.p) && hasLineOfSight(G, q, G.p, f.u) ? -8 : 0;
         let score = 0;
 
@@ -1557,7 +1726,7 @@ export class BattleController {
           if (q.x === f.x && q.y === f.y && pDist > 1) score += 0.35;
         }
 
-        score += (danger.has(`${qx},${qy}`) ? 60 : 0) + fireStepPenalty + smokeStepPenalty;
+        score += (danger.has(`${qx},${qy}`) ? 60 : 0) + fireStepPenalty + smokeStepPenalty + endInSmokePenalty;
         if (score < bs) {
           bs = score;
           best = { x: qx, y: qy, path };
@@ -1697,13 +1866,16 @@ export class BattleController {
         }
       }
 
-      const candidates = f.hand
-        .filter((c) => c.type === 'attack' && f.en >= (c.c || 1))
-        .sort(
-          (a, b) =>
-            ((b.d ?? 0) * 0.25 + (b.v ?? 0) * 0.12 + (b.smoke ? 0.4 : 0)) -
-            ((a.d ?? 0) * 0.25 + (a.v ?? 0) * 0.12 + (a.smoke ? 0.4 : 0)),
-        );
+      const totallyBlinded = isTotallyBlinded(G, f);
+      const candidates = totallyBlinded
+        ? []
+        : f.hand
+            .filter((c) => c.type === 'attack' && f.en >= (c.c || 1))
+            .sort(
+              (a, b) =>
+                ((b.d ?? 0) * 0.25 + (b.v ?? 0) * 0.12 + (b.smoke ? 0.4 : 0)) -
+                ((a.d ?? 0) * 0.25 + (a.v ?? 0) * 0.12 + (a.smoke ? 0.4 : 0)),
+            );
 
       let chosen = null;
       let moveTo: { x: number; y: number; path: Point[] } | null = null;
@@ -1721,7 +1893,8 @@ export class BattleController {
             const dist = dd(q, target);
             const inLine = !c.line || isOrthoLine(q, target);
             const inRange = dist >= 1 && dist <= atkR && inLine;
-            const los = !!c.lob || atkR <= 1 || (inLine && hasLineOfSight(G, q, target, f.u));
+            const clearSmoke = atkR <= 1 || !hasSmokeBetween(G, q, target);
+            const los = clearSmoke && (!!c.lob || atkR <= 1 || (inLine && hasLineOfSight(G, q, target, f.u)));
             const fireStepPenalty = path.some((pt) => G.fire[`${pt.x},${pt.y}`]) ? 40 : 0;
             const score =
               (inRange && los ? 0 : 100 + Math.max(0, dist - atkR) * 10) +
@@ -1754,13 +1927,18 @@ export class BattleController {
           if (f.hp <= 0) continue;
           G.log.push(`${entityName(f)} repositions to strike.`);
         }
+        const clearSmokeNow = atkR <= 1 || !hasSmokeBetween(G, f, target);
         if (
+          !isTotallyBlinded(G, f) &&
           dd(f, target) <= atkR &&
           (!chosen.line || isOrthoLine(f, target)) &&
+          clearSmokeNow &&
           (!!chosen.lob || atkR <= 1 || hasLineOfSight(G, f, target)) &&
           f.en >= (chosen.c || 1)
         ) {
-          const path = lineTiles(f, target);
+          const rawRay = chosen.line ? rayTiles(f, target, atkR) : [];
+          const smokeStop = rawRay.findIndex((t) => smokeAt(G, t.x, t.y));
+          const path = smokeStop >= 0 ? rawRay.slice(0, smokeStop + 1) : rawRay;
           if (chosen.line && !path.length) {
             addFloat(G, f.x, f.y, 'NO LINE', 'a', undefined, 1250);
             G.log.push(`${entityName(f)} loses line alignment for ${chosen.n}.`);
